@@ -2,7 +2,7 @@
 
 How to flash the test apps, what each test should show, and what a failure usually means.
 
-**Status:** the beltpack app builds and covers everything except audio and radio (those tests are being written). The
+**Status:** the beltpack app builds and covers everything except the radio (those tests are being written). The
 base station app is not written yet. Nothing here has run on real boards yet: treat the first session as a test of the
 test app too, and send the log whatever happens.
 
@@ -86,6 +86,11 @@ Run `auto` first. Fix what it finds before the hands-on tests: most of them depe
 | `oled` | Resets the panel, lights every pixel, then shows a test picture | Solid white, then a border on all four edges with "TOP LEFT" at the top left | Blank: tail soldering (pins 11 to 13 are I2C, 17 is reset, 26 to 29 the pump capacitors). A missing edge or a noisy stripe: tell me, the column offset needs changing. Upside down: tell me |
 | `motor` | Three buzzes | You feel them | Q4, D11, motor leads |
 | `lamp` | Flashlight on for 1.5 s | It lights | D10 polarity, R34, Q3 |
+| `codec` | Starts I2S and the codec, checks its ID and reads a register back | Device ID 0x01A, register 6 reads back 0x000 | No answer or wrong ID: the QFN's joints, or its 3.3 V through FB1. Read-back wrong: SDA joint |
+| `tone` | Plays a 1 kHz tone in the XLR earpiece, then in both 3.5 mm earpieces | You hear both, at a comfortable level | Neither: I2S lines (IO4, IO5, IO6, IO15). XLR silent: R27/R28, the J3 wires, a bridge on R29. One 3.5 mm ear silent: C35/C36 or the jack |
+| `xlr` | Loops the XLR mic to its earpiece for 10 s and prints the level every second | You hear yourself; speech reaches above −40 dBFS and stays below −1 dBFS | Samples all identical: DIN (IO7) or MCLK. Very low level: mic wiring (J3 pins 1 and 2, R20, C29), or the dynamic mic needs the optional preamp. Send me the "quietest second" figure |
+| `jack` | The same for the 3.5 mm headset | As above | Very low level: no mic bias (R32), C37, or a 3-pole plug |
+| `sense` | Reads the jack sense voltage with the bias off, on, and after you plug a headset in | Under 0.2 V, about 2.9 V, then clearly lower | 0 V with bias on: MICBIAS, R32 or R33. No drop when plugged: a headset without a mic. Send me the three numbers: they set the thresholds |
 | `off` | Releases the power latch (run by name only) | The pack switches off, even on USB. The side button turns it back on | Still running: side button held, or D2/D3/R7 |
 
 Things to tell me from the first session, because the firmware depends on them:
@@ -93,12 +98,12 @@ Things to tell me from the first session, because the firmware depends on them:
 1. Did a second flash work without holding the button?
 2. The dial test's "steps per click" for each dial.
 3. Whether the OLED picture is the right way up, with all four border edges.
-4. Whether "USB present" reads 0 when you unplug USB while running on the battery (watch for the OLED staying on; a
+4. From `xlr`, `jack` and `sense`: the level and voltage figures they print.
+5. Whether "USB present" reads 0 when you unplug USB while running on the battery (watch for the OLED staying on; a
    later version shows it on screen).
 
 ### Not in the app yet
 
-- Codec ID, tone and the two headset loopbacks, and jack sense.
 - Radio ID, test tone, ping between two boards, antenna A/B.
 
 ## Base station

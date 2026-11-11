@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audio.h"
 #include "driver/gpio.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
@@ -527,12 +528,17 @@ static const bu_test_t TESTS[] = {
     {"gauge", "Battery gauge: voltage and charge", test_gauge, false, false},
     {"charger", "Charger status pins and USB present", test_charger, false, false},
     {"accel", "Accelerometer: ID and gravity", test_accel, false, false},
+    {"codec", "Codec: ID, start-up, register read-back, I2S clocks", test_codec, false, false},
     {"keys", "Talk keys, Back, Function, Menu, power: press each", test_keys, true, false},
     {"dials", "Both dials, both directions", test_dials, true, false},
     {"leds", "Six RGB lights: red, green, blue each", test_leds, true, false},
     {"oled", "OLED test picture", test_oled, true, false},
     {"motor", "Vibration motor", test_motor, true, false},
     {"lamp", "Flashlight", test_lamp, true, false},
+    {"tone", "1 kHz tone in the XLR earpiece, then the 3.5 mm earpieces", test_tone, true, false},
+    {"xlr", "XLR headset: mic to earpiece loop with levels", test_loop_xlr, true, false},
+    {"jack", "3.5 mm headset: mic to earpiece loop with levels", test_loop_jack, true, false},
+    {"sense", "3.5 mm jack sense voltage: unplugged, then plugged", test_jack, true, false},
     {"off", "Soft power off (ends the session)", test_off, true, true},
 };
 
@@ -548,6 +554,7 @@ void app_main(void)
         .internal_pullups = true,
     };
     ESP_ERROR_CHECK(otc_esp_i2c_init(&bus, &i2c));
+    audio_set_bus(&bus);
     /* Attach to the expanders if they are there; the tests report it if they are not. */
     otc_tca9555_init(&exp_main, &bus, BP_I2C_EXP_MAIN);
     otc_tca9555_init(&exp_top, &bus, BP_I2C_EXP_TOP);
