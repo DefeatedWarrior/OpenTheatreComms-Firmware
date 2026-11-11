@@ -1,0 +1,95 @@
+# Decisions and findings
+
+Newest entries go at the end of each section. Each entry says what was decided or found, why, and what it is based on.
+"Netlist" means the net list exported from the board's `.kicad_sch` with `kicad-cli` (the schematic PDFs lose which pin
+is on which net, so the pin facts below come from the net lists).
+
+## 1. Where the brief and the board files disagree (2026-11-11)
+
+The board READMEs and schematics win. These are the differences found on the first read-through.
+
+| # | Brief or README says | Schematic / datasheet says | What the firmware does |
+|---|---|---|---|
+| 1 | Base README: the operator's beltpack plugs into the NANO's USB-C (or USB-A); USB-C is "both the flashing port and where the operator's beltpack plugs in" | ESP32-P4-NANO schematic: the USB-C has 5.1k pull-downs on CC and its data lines go only to a CH343P USB-to-UART bridge on GPIO37/38. The USB-A's data lines go to the P4's high-speed USB pins, and its 5 V comes from a DIO7003 switch whose enable is tied on | **USB host is the USB-A port only.** The operator's beltpack plugs into USB-A with an A-to-C cable. USB-C is flashing and logs only, so both can be in use at once |
+| 2 | Brief: jack sense on IO1 "picks between them (check the polarity)" | PJ-320D has no switch contact. IO1 sees the 3.5 mm mic line (sleeve) through 100k with 10n to ground. The mic line is pulled to MICBIAS through 2.2k | Jack sense is an **analogue reading on ADC1 channel 0, and only works with MICBIAS on**. About the bias voltage: nothing plugged in. Lower: an electret mic is loading the line (headset present). About 0 V: a 3-pole plug (sleeve shorted to ground). Thresholds are settings |
+| 3 | Brief: DIO5 and TX/RX enable are on the expander, so schedule changes around the slots | Elecrow's module schematic (LR2021_V0.2): module pin 15 "TX/RX_EN" connects to nothing inside the module. The chip's sub-GHz TX and RX pins are direct-tied to ANT_LF through the match, with no RF switch. Chip DIO7 to DIO11 are not brought out. DIO5 is a spare chip IO | **Nothing on the expander has to change per slot.** Both expander pins stay inputs and are never driven. DIO6 (a direct GPIO) is the only interrupt line. No hardware change needed for this |
+| 4 | Elecrow spec sheet: "industrial-grade 32 MHz TCXO" | Elecrow's module schematic: Y1 is a 4-pad 32 MHz crystal across XTA/XTB, and the chip's VTCXO/VNTC pin feeds a 120k + 100k NTC thermistor divider | Treat it as a **crystal with NTC temperature sensing, not a TCXO**: do not call the TCXO-mode command. The radio test reports the frequency offset between two boards to confirm |
+| 5 | Brief: I2C scan expects 0x18, 0x1A, 0x20, 0x21, 0x28, 0x36, 0x3D | The LP5024 also answers its broadcast address 0x3C (README says so too) | The scan expects 0x3C as well and labels it "LP5024 broadcast". Anything else is a fault |
+| 6 | Base README: one radio covers 8 packs with **four channel mixes** on the downlink | Brief: each downlink slot carries that pack's **personal mix** (own voice removed), target 10 to 12 packs | Follow the brief (personal mixes: a shared channel mix would play each talker's own voice back late). Capacity is whatever milestone 2's measured slot time allows; 8 is the first target |
+| 7 | Top PCB schematic notes: OLED "address 0x3C", "0.5 mm FPC into a ZIF", dials "PEC12R" | Netlist: OLED D/C# (tail pin 16) is tied to +3V3, so the address is 0x3D. BOM: dials are Alps EC11N1520402 | 0x3D, as the READMEs say. The dial decoder's steps-per-click is a setting, checked in the dial test |
+| 8 | Brief: CW test tone at 915 MHz | 915.0 MHz is the lower edge of the 915 to 928 MHz band, and the brief keeps 917 to 928 MHz as the default | Proposed: test tone and ping default to 921.5 MHz, frequency selectable. Waiting for Will's answer |
+
+`top_pcb/README.md` is the build-script README, not a board description like the others. It still holds the light map and
+addresses, and the netlist confirms them.
+
+## 2. Hardware facts the firmware depends on (checked against the netlists)
+
+### Beltpack main board
+
+- **Soft power.** LDO enable = side button (through D2) OR PWR_HOLD IO17 (through D3), 100k pull-down. There is no path
+  from USB to the enable, so:
+  - Plugging in USB does not switch the pack on. It charges while off.
+  - A blank module has no firmware to hold IO17, so **the side button must be held for the whole first flash**.
+  - IO17 goes high-impedance during any chip reset. The firmware latches the pin (RTC pad hold) so a restart, crash or
+    re-flash does not drop power. Not yet proven on hardware.
+  - There is no hardware off. If firmware hangs with the latch on, only the watchdog or pulling the pack turns it off.
+    The firmware releases the latch after repeated failed boots.
+- **Power button read:** main expander P03, low = pressed (through Q2).
+- **Charger:** P04 charging, P05 done, both low = active (open-drain, expander pull-ups).
+- **USB present:** P06, high = present (33k/100k divider gives about 3.8 V; the expander input is 5 V tolerant).
+  Unplugged, the divider fights the expander's internal pull-up and sits near 0.8 V against a 0.99 V low threshold.
+  Thin margin: the test reports it, and the firmware also treats "charging" or "charge done" as USB present.
+- **I2C:** IO8 SDA, IO9 SCL. Pull-ups are on the top board only, so a main board on its own needs the ESP32's internal
+  pull-ups (the test app turns them on).
+- **Addresses:** codec 0x1A, LIS3DH 0x18 (SA0 low), MAX17048 0x36, main expander 0x21, top expander 0x20, OLED 0x3D,
+  LP5024 0x28 and 0x3C.
+- **Gauge:** powered from the cell, so it may not answer with no battery fitted.
+- **Codec wiring:**
+  - XLR mic: J3 pin 2 through R20 and C29 into LMICN; LMICP is AC-grounded.
+  - 3.5 mm mic: sleeve through C37 into RMICN; RMICP is AC-grounded; MICBIAS through 2.2k.
+  - XLR earpiece: RSPKOUT to pin 4 (+), LSPKOUT to pin 3 (−), bridged. VDDSPK is 3.3 V (no speaker boost).
+  - 3.5 mm earpieces: LHP to tip, RHP to ring 1, each through 100 uF. Ring 2 is ground.
+  - Clocks: MCLK IO15, BCLK IO4, FS IO5, IO6 to codec DACIN, IO7 from codec ADCOUT. The ESP32 is the I2S master.
+- **Radio:** NSS IO10, MOSI IO11, SCK IO12, MISO IO13 (470 ohm in series on each), BUSY IO14, DIO6 IO21, NRESET IO47
+  (100k pull-up), antenna switch IO48 (high = antenna A).
+- **Other:** vibration IO18 (high = on), flashlight IO42 (high = on), dials IO38/39 and IO40/41, expander interrupt IO16
+  (shared by both expanders, low = active).
+- **Free pins:** IO2, IO3, IO45, IO46 (the last three are strapping pins). IO35 to IO37 belong to the module's PSRAM.
+
+### Beltpack top board
+
+- **Expander 0x20:** P00 to P03 talk keys 1 to 4 (low = pressed), P04 OLED reset (low = reset), P05 LP5024 EN.
+- **LP5024 0x28:** LED0 key 1, LED1 key 2, LED2 status left, LED3 key 3, LED4 key 4, LED5 status right. Each is R, G, B
+  on consecutive outputs.
+- **OLED:** SH1106, I2C, 0x3D, internal charge pump (pump capacitors fitted, VBAT on 3.3 V).
+- **Dials:** 10k pull-up, 10k series, 10 nF on each phase; common to ground.
+
+### Base carrier and NANO
+
+- **I2C:** GPIO7 SDA, GPIO8 SCL. ES8311 0x18 (on the NANO, unused), expander 0x21, OLED 0x3C.
+- **Expander 0x21:** P00 to P03 talk keys, P04 Menu, P05 Back, P06 dial push (all low = pressed), P07 antenna switch
+  (high = A), P10/P11 radio 1 DIO5 and TX/RX_EN (left as inputs), P12 to P17 radios 2 and 3 (unfitted).
+- **Radio 1:** NSS 20, SCK 21, MOSI 22, MISO 23, BUSY 5, DIO6 4, NRESET 3. Expander interrupt GPIO26.
+- **Dial:** A GPIO24, B GPIO25. These are the P4's default USB-Serial-JTAG pins: the firmware switches them to plain
+  GPIO, which turns the P4's built-in USB-JTAG off. Nothing is lost, because the NANO's console is the CH343P on UART0.
+- **Lights:** GPIO32 through the 74AHCT1G125 and 33 ohm to LED1; chain order LED1 to LED12.
+- **Ethernet (on the NANO):** IP101GRI, RMII on GPIO28 to 31, 34, 35, 49, 50; MDC 31, MDIO 52, PHY reset 51; the PHY
+  supplies the 50 MHz clock on GPIO50.
+- **Console:** UART0 on GPIO37/38 through the CH343P to the USB-C.
+
+## 3. Engineering decisions
+
+- **2026-11-11. Shared drivers live in `Firmware/components/`.** The brief's layout has `common/` for the protocol
+  only. The chip drivers (expander, LED driver, OLED, codec, gauge, accelerometer, radio) are used by both the bring-up
+  apps and the real firmware, so they sit in one place and the bring-up tests exercise the code the product runs.
+- **2026-11-11. Radio driver:** Semtech's LR20xx driver (v2.1.0, Clear BSD), taken from `Lora-net/usp` and pinned by
+  commit, with our own SPI/BUSY/reset/interrupt layer. There is no standalone Semtech repository for it.
+- **2026-11-11. Opus:** upstream libopus built from source as a component, fixed point, pinned by version. The same
+  code then runs on the ESP32-S3, the ESP32-P4, the host tests and (through cgo) the Go server. Espressif's
+  `esp_audio_codec` is a prebuilt binary and cannot run in host tests. CPU load is measured in milestone 1.
+
+## 4. Waiting on Will
+
+1. ESP-IDF version and where to install it (installed: v5.2.6, end of life, P4 support incomplete).
+2. Radio channel plan, default power and test frequency (see section 1 row 8).
+3. Confirm the operator's pack on USB-A (section 1 row 1).
