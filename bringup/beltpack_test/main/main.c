@@ -17,6 +17,7 @@
 #include "esp_system.h"
 #include "otc/board_beltpack.h"
 #include "otc/bringup.h"
+#include "otc/bringup_radio.h"
 #include "otc/drv/lis3dh.h"
 #include "otc/drv/lp5024.h"
 #include "otc/drv/max17048.h"
@@ -26,6 +27,12 @@
 
 static otc_i2c_t bus;
 static otc_tca9555_t exp_main, exp_top;
+static otc_lr20xx_hal_t radio_hal;
+
+static void set_antenna(int index)
+{
+    gpio_set_level(BP_GPIO_ANT_SWITCH, index == 0 ? 1 : 0); /* high = antenna A */
+}
 
 #define BIT_OF(pins, n) (((pins) >> (n)) & 1u)
 
@@ -48,11 +55,12 @@ static void power_hold_on(void)
 static void board_gpio_init(void)
 {
     const gpio_config_t outputs = {
-        .pin_bit_mask = BIT64(BP_GPIO_VIBRATION) | BIT64(BP_GPIO_FLASHLIGHT),
+        .pin_bit_mask = BIT64(BP_GPIO_VIBRATION) | BIT64(BP_GPIO_FLASHLIGHT) | BIT64(BP_GPIO_ANT_SWITCH),
         .mode = GPIO_MODE_OUTPUT,
     };
     gpio_set_level(BP_GPIO_VIBRATION, 0);
     gpio_set_level(BP_GPIO_FLASHLIGHT, 0);
+    gpio_set_level(BP_GPIO_ANT_SWITCH, 1); /* antenna A */
     gpio_config(&outputs);
     /* The dials and the interrupt line have pull-ups on the top board; the internal ones are
      * added so the lines do not float if the top board is missing. */
@@ -529,6 +537,7 @@ static const bu_test_t TESTS[] = {
     {"charger", "Charger status pins and USB present", test_charger, false, false},
     {"accel", "Accelerometer: ID and gravity", test_accel, false, false},
     {"codec", "Codec: ID, start-up, register read-back, I2S clocks", test_codec, false, false},
+    {"radio", "Radio: start-up, ID, patch, errors, supply, interrupt line, SPI speeds", bu_test_radio, false, false},
     {"keys", "Talk keys, Back, Function, Menu, power: press each", test_keys, true, false},
     {"dials", "Both dials, both directions", test_dials, true, false},
     {"leds", "Six RGB lights: red, green, blue each", test_leds, true, false},
@@ -539,6 +548,10 @@ static const bu_test_t TESTS[] = {
     {"xlr", "XLR headset: mic to earpiece loop with levels", test_loop_xlr, true, false},
     {"jack", "3.5 mm headset: mic to earpiece loop with levels", test_loop_jack, true, false},
     {"sense", "3.5 mm jack sense voltage: unplugged, then plugged", test_jack, true, false},
+    {"carrier", "Radio carrier for range checks: carrier [seconds] [dBm] [kHz]", bu_test_carrier, true, true},
+    {"pong", "Answer pings from the other board: pong [seconds]", bu_test_pong, true, true},
+    {"ping", "Ping the other board (running pong): ping [dBm] [count]", bu_test_ping, true, true},
+    {"ant", "Antenna A against B, by pinging on each: ant [dBm]", bu_test_antenna, true, true},
     {"off", "Soft power off (ends the session)", test_off, true, true},
 };
 
@@ -555,6 +568,26 @@ void app_main(void)
     };
     ESP_ERROR_CHECK(otc_esp_i2c_init(&bus, &i2c));
     audio_set_bus(&bus);
+
+    const otc_lr20xx_hal_config_t radio_pins = {
+        .host = SPI2_HOST,
+        .gpio_sck = BP_GPIO_LR_SCK,
+        .gpio_mosi = BP_GPIO_LR_MOSI,
+        .gpio_miso = BP_GPIO_LR_MISO,
+        .gpio_nss = BP_GPIO_LR_NSS,
+        .gpio_busy = BP_GPIO_LR_BUSY,
+        .gpio_nreset = BP_GPIO_LR_NRESET,
+        .spi_hz = 4000000,
+        .init_bus = true,
+    };
+    bool radio_ok = otc_lr20xx_hal_init(&radio_hal, &radio_pins) == ESP_OK;
+    const bu_radio_board_t radio_board = {
+        .hal = radio_ok ? &radio_hal : NULL,
+        .gpio_irq = BP_GPIO_LR_DIO6,
+        .irq_name = "IO21",
+        .set_antenna = set_antenna,
+    };
+    bu_radio_setup(&radio_board);
     /* Attach to the expanders if they are there; the tests report it if they are not. */
     otc_tca9555_init(&exp_main, &bus, BP_I2C_EXP_MAIN);
     otc_tca9555_init(&exp_top, &bus, BP_I2C_EXP_TOP);

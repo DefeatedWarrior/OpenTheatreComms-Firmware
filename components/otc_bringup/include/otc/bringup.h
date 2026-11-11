@@ -37,6 +37,10 @@ bool bu_check(bool ok, const char *what, const char *fmt, ...) __attribute__((fo
 /* A line of information that is neither pass nor fail. */
 void bu_info(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+/* The nth word typed after the test's name, as a number (n = 1 is the first), or `fallback`
+ * if it was not given. Lets a test take settings: "ping 10 500". */
+int bu_arg(int n, int fallback);
+
 /* Mark the running test as skipped (it will not count as a pass), with the reason. */
 void bu_skip(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 

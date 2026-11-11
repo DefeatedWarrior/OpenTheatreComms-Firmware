@@ -21,6 +21,9 @@ static struct {
     int checks;
     int failures;
     bool skipped;
+    /* the words typed after the test's name, if any */
+    int argc;
+    char **argv;
 } s;
 
 uint32_t bu_ms(void)
@@ -62,6 +65,16 @@ void bu_info(const char *fmt, ...)
     va_start(ap, fmt);
     line("", NULL, fmt, ap);
     va_end(ap);
+}
+
+int bu_arg(int n, int fallback)
+{
+    if (n < 1 || n >= s.argc) {
+        return fallback;
+    }
+    char *end;
+    long v = strtol(s.argv[n], &end, 10);
+    return *end == '\0' && end != s.argv[n] ? (int)v : fallback;
 }
 
 void bu_skip(const char *fmt, ...)
@@ -137,13 +150,16 @@ static int run_many(bool include_hands_on)
 /* One handler serves every test command: look the command word up by name or number. */
 static int cmd_test(int argc, char **argv)
 {
-    (void)argc;
     const char *word = argv[0];
     char *end;
     long n = strtol(word, &end, 10);
     for (size_t i = 0; i < s.count; i++) {
         if (strcmp(word, s.tests[i].name) == 0 || (*end == '\0' && n == (long)(i + 1))) {
-            return run_one(i) == VERDICT_FAIL ? 1 : 0;
+            s.argc = argc;
+            s.argv = argv;
+            verdict_t v = run_one(i);
+            s.argc = 0;
+            return v == VERDICT_FAIL ? 1 : 0;
         }
     }
     printf("No test called '%s'. Type 'menu' for the list.\n", word);
