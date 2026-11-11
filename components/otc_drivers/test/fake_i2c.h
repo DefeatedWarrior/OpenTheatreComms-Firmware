@@ -28,6 +28,10 @@ typedef struct {
     bool advancing;
     /* SH1106 style: no register pointer at all, writes are just logged. */
     bool stream_only;
+    /* NAU88C22 style: 9-bit registers. A write is [register << 1 | bit 8][bits 7..0]; a read
+     * is a one-byte write of [register << 1], then two bytes back: [bit 8][bits 7..0]. */
+    bool nine_bit;
+    uint16_t wide[128];
 } fake_chip_t;
 
 typedef struct {
@@ -68,6 +72,17 @@ static inline int fake_xfer(void *ctx, uint8_t addr, const uint8_t *w, size_t wl
             b->log[b->log_len++] = (uint8_t)wlen;
             memcpy(b->log + b->log_len, w, wlen);
             b->log_len += wlen;
+        }
+        if (c->nine_bit) {
+            c->pointer = (uint8_t)(w[0] >> 1);
+            if (wlen == 2) {
+                c->wide[c->pointer] = (uint16_t)(((w[0] & 1u) << 8) | w[1]);
+            }
+            for (size_t i = 0; i < rlen; i++) {
+                uint16_t v = c->wide[(c->pointer + i / 2) & 0x7F];
+                r[i] = (i & 1) ? (uint8_t)(v & 0xFF) : (uint8_t)(v >> 8);
+            }
+            return OTC_OK;
         }
         if (!c->stream_only) {
             c->advancing = !c->autoinc_needs_bit7 || (w[0] & 0x80) != 0;

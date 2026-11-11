@@ -26,6 +26,7 @@ add_library(otc_drivers STATIC
     src/lp5024.c
     src/max17048.c
     src/lis3dh.c
+    src/nau88c22.c
     src/sh1106.c
     src/gfx.c)
 target_include_directories(otc_drivers PUBLIC include)

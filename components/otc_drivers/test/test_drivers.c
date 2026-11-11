@@ -5,6 +5,7 @@
 #include "otc/drv/lis3dh.h"
 #include "otc/drv/lp5024.h"
 #include "otc/drv/max17048.h"
+#include "otc/drv/nau88c22.h"
 #include "otc/drv/sh1106.h"
 #include "otc/drv/tca9555.h"
 #include "otc_test.h"
@@ -332,9 +333,139 @@ static void test_sh1106(void)
     CHECK_EQ(otc_sh1106_init(&dev, &bus, &cfg), OTC_ERR_BUS);
 }
 
+static void test_nau88c22(void)
+{
+    fake_bus_t fb;
+    otc_i2c_t bus = fake_bus(&fb);
+    fake_chip_t *c = fake_add(&fb, OTC_NAU88C22_ADDR);
+    c->nine_bit = true;
+    c->wide[63] = 0x01A;
+    c->wide[62] = 0x07F;
+    /* Reset values the driver reads back and modifies. */
+    c->wide[50] = 0x001;
+    c->wide[51] = 0x001;
+    for (int r = 52; r <= 55; r++) {
+        c->wide[r] = 0x039;
+    }
+
+    otc_nau88c22_t dev;
+    CHECK_EQ(otc_nau88c22_init(&dev, &bus), OTC_OK);
+    CHECK_EQ(dev.device_id, 0x01A);
+    CHECK_EQ(dev.revision, 0x07F);
+    /* Reference charging through 80k with the tie-off and bias buffers on, nothing else. */
+    CHECK_EQ(c->wide[1], 0x00D);
+    CHECK_EQ(c->wide[49], 0x002); /* output boosts off: the speaker supply is 3.3 V */
+    uint8_t addr;
+    size_t len;
+    const uint8_t *w = fake_write(&fb, 0, &addr, &len);
+    CHECK(w != NULL && len == 2 && w[0] == 0x00); /* the first thing sent is a software reset */
+
+    /* A 9-bit value: bit 8 travels in the address byte. */
+    CHECK_EQ(otc_nau88c22_write_reg(&dev, 11, 0x1FF), OTC_OK);
+    w = fake_write(&fb, 5, &addr, &len);
+    uint16_t v;
+    CHECK_EQ(otc_nau88c22_read_reg(&dev, 11, &v), OTC_OK);
+    CHECK_EQ(v, 0x1FF);
+    CHECK_EQ(otc_nau88c22_write_reg(&dev, 11, 0x200), OTC_ERR_ARG);
+    CHECK_EQ(otc_nau88c22_write_reg(&dev, 128, 0), OTC_ERR_ARG);
+
+    CHECK_EQ(otc_nau88c22_configure(&dev), OTC_OK);
+    CHECK_EQ(c->wide[6], 0x000);  /* MCLK direct, slave: the reset value 0x140 would use the PLL */
+    CHECK_EQ(c->wide[7], 0x006);  /* 16 kHz */
+    CHECK_EQ(c->wide[4], 0x010);  /* 16-bit I2S */
+    CHECK_EQ(c->wide[49], 0x042); /* left DAC also into the right mixer */
+    CHECK_EQ(c->wide[50], 0x001);
+    CHECK_EQ(c->wide[51], 0x000);
+    CHECK_EQ(c->wide[43], 0x010); /* right speaker output inverted: bridged drive */
+    CHECK_EQ(c->wide[54] & 0x40, 0x40); /* outputs start muted */
+    CHECK_EQ(c->wide[2], 0x000);  /* and powered down */
+
+    /* XLR headset: left mic input, left ADC, speaker outputs, no mic bias. */
+    CHECK_EQ(otc_nau88c22_select_headset(&dev, OTC_HEADSET_XLR), OTC_OK);
+    CHECK_EQ(c->wide[44], 0x003);
+    CHECK_EQ(c->wide[2], 0x015);
+    CHECK_EQ(c->wide[3], 0x06D);
+    CHECK_EQ(c->wide[1], 0x00D);
+    CHECK_EQ(otc_nau88c22_set_mic_gain(&dev, 44), OTC_OK); /* 24 dB + the 20 dB boost */
+    CHECK_EQ(c->wide[47], 0x100);
+    CHECK_EQ(c->wide[45], 0x100 | 0x30);
+    CHECK_EQ(otc_nau88c22_set_mic_gain(&dev, 0), OTC_OK);
+    CHECK_EQ(c->wide[47], 0x000);
+    CHECK_EQ(c->wide[45], 0x100 | 0x10);
+    CHECK_EQ(otc_nau88c22_set_mic_gain(&dev, -12), OTC_OK);
+    CHECK_EQ(c->wide[45], 0x100 | 0x00);
+    CHECK_EQ(otc_nau88c22_set_mic_gain(&dev, 35), OTC_OK);
+    CHECK_EQ(c->wide[45], 0x100 | 0x3F); /* 35.25 dB is the top of the amplifier */
+    CHECK_EQ(c->wide[47], 0x000);
+    CHECK_EQ(otc_nau88c22_set_mic_gain(&dev, 55), OTC_OK);
+    CHECK_EQ(c->wide[45], 0x100 | 0x3F);
+    CHECK_EQ(c->wide[47], 0x100);
+    CHECK_EQ(otc_nau88c22_set_mic_gain(&dev, 56), OTC_ERR_ARG);
+    CHECK_EQ(otc_nau88c22_set_mic_gain(&dev, -13), OTC_ERR_ARG);
+
+    CHECK_EQ(otc_nau88c22_set_volume(&dev, -10), OTC_OK);
+    CHECK_EQ(c->wide[54], 0x039 - 10);         /* unmuted */
+    CHECK_EQ(c->wide[55], 0x100 | (0x039 - 10)); /* update bit on the second of the pair */
+    CHECK_EQ(c->wide[52] & 0x40, 0x40);        /* headphones untouched and still muted */
+    CHECK_EQ(otc_nau88c22_set_volume(&dev, 6), OTC_OK);
+    CHECK_EQ(c->wide[54], 0x03F);
+    CHECK_EQ(otc_nau88c22_set_volume(&dev, -57), OTC_OK);
+    CHECK_EQ(c->wide[54], 0x000);
+    CHECK_EQ(otc_nau88c22_set_volume(&dev, 7), OTC_ERR_ARG);
+    CHECK_EQ(otc_nau88c22_set_volume(&dev, -58), OTC_ERR_ARG);
+    CHECK_EQ(otc_nau88c22_set_volume(&dev, -20), OTC_OK);
+    CHECK_EQ(otc_nau88c22_mute(&dev, true), OTC_OK);
+    CHECK_EQ(c->wide[54], 0x040 | (0x039 - 20)); /* muted, volume remembered */
+    CHECK_EQ(otc_nau88c22_mute(&dev, false), OTC_OK);
+    CHECK_EQ(c->wide[54], 0x039 - 20);
+
+    /* Sidetone: the left mic's bypass path into the left mixer. */
+    CHECK_EQ(otc_nau88c22_set_sidetone(&dev, 6), OTC_OK); /* level 6 = 0 dB = gain code 5 */
+    CHECK_EQ(c->wide[50], 0x001 | 0x002 | (5 << 2));
+    CHECK_EQ(c->wide[51], 0x000);
+    CHECK_EQ(otc_nau88c22_set_sidetone(&dev, 1), OTC_OK); /* -15 dB */
+    CHECK_EQ(c->wide[50], 0x001 | 0x002);
+    CHECK_EQ(otc_nau88c22_set_sidetone(&dev, 9), OTC_ERR_ARG);
+
+    /* 3.5 mm headset: right mic input with bias, right ADC, headphone outputs. Switching
+     * mutes the outputs and moves the sidetone off the old side. */
+    CHECK_EQ(otc_nau88c22_select_headset(&dev, OTC_HEADSET_JACK), OTC_OK);
+    CHECK_EQ(c->wide[44], 0x030);
+    CHECK_EQ(c->wide[2], 0x1AA);
+    CHECK_EQ(c->wide[3], 0x00D);
+    CHECK_EQ(c->wide[1], 0x01D); /* mic bias on */
+    CHECK_EQ(c->wide[50], 0x001);
+    CHECK_EQ(c->wide[54] & 0x40, 0x40);
+    CHECK_EQ(otc_nau88c22_set_mic_gain(&dev, 30), OTC_OK);
+    CHECK_EQ(c->wide[46], 0x100 | 0x38); /* 30 dB = 56 steps above -12 dB */
+    CHECK_EQ(c->wide[48], 0x000);
+    CHECK_EQ(otc_nau88c22_set_volume(&dev, 0), OTC_OK);
+    CHECK_EQ(c->wide[52], 0x039);
+    CHECK_EQ(c->wide[53], 0x139);
+    CHECK_EQ(otc_nau88c22_set_sidetone(&dev, 8), OTC_OK);
+    CHECK_EQ(c->wide[51], 0x002 | (7 << 2));
+    CHECK_EQ(otc_nau88c22_set_sidetone(&dev, 0), OTC_OK);
+    CHECK_EQ(c->wide[51], 0x000);
+
+    /* Back to XLR: the bias must go off again (no DC on a dynamic mic). */
+    CHECK_EQ(otc_nau88c22_select_headset(&dev, OTC_HEADSET_XLR), OTC_OK);
+    CHECK_EQ(c->wide[1], 0x00D);
+    /* Jack sense needs the bias on even with the XLR headset selected. */
+    CHECK_EQ(otc_nau88c22_set_micbias(&dev, true), OTC_OK);
+    CHECK_EQ(c->wide[1], 0x01D);
+
+    c->wide[63] = 0x01B;
+    CHECK_EQ(otc_nau88c22_init(&dev, &bus), OTC_ERR_ID);
+    CHECK_EQ(dev.device_id, 0x01B);
+    fb.fail_all = true;
+    CHECK_EQ(otc_nau88c22_init(&dev, &bus), OTC_ERR_BUS);
+    CHECK_EQ(otc_nau88c22_set_volume(&dev, 0), OTC_ERR_BUS);
+}
+
 int main(void)
 {
     test_probe();
+    test_nau88c22();
     test_tca9555();
     test_lp5024();
     test_max17048();
