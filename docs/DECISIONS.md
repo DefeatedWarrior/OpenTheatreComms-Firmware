@@ -82,16 +82,30 @@ addresses, and the netlist confirms them.
 - **2026-11-11. Shared drivers live in `Firmware/components/`.** The brief's layout has `common/` for the protocol
   only. The chip drivers (expander, LED driver, OLED, codec, gauge, accelerometer, radio) are used by both the bring-up
   apps and the real firmware, so they sit in one place and the bring-up tests exercise the code the product runs.
-- **2026-11-11. Radio driver:** Semtech's LR20xx driver (v2.1.0, Clear BSD), taken from `Lora-net/usp` and pinned by
-  commit, with our own SPI/BUSY/reset/interrupt layer. There is no standalone Semtech repository for it.
+- **2026-11-11. Radio driver:** Semtech's LR20xx driver v2.1.0 (Clear BSD), copied unmodified into
+  `components/lr20xx_driver` from `Lora-net/usp` tag v1.3.0 (see its `VENDORED.md`). It compiles cleanly for the
+  ESP32-S3. Our own layer supplies SPI, BUSY, reset and the interrupt. There is no standalone Semtech repository.
+- **2026-11-11. Radio notes for the layer still to be written** (from Semtech's reference code in the same repository,
+  to be confirmed against the LR2021 datasheet):
+  - **SPI reads are two steps:** send the command, raise NSS, wait for BUSY to fall, lower NSS, clock out two status
+    bytes and then the data. MOSI must be zeros while reading (anything else is taken as a command).
+  - **Before every command:** wait for BUSY low. Our layer needs a timeout here so a dead radio is a failed test, not
+    a hang.
+  - **Reset:** NRESET low for 1 ms. **Wake from sleep:** NSS low for 100 us.
+  - **Start-up order Semtech uses:** load the chip's patch (PRAM, required after every reset), regulator mode,
+    clock source (theirs is a TCXO; our module is a crystal, so that step is skipped), low-frequency clock, clear
+    errors, DIO functions (DIO6 = interrupt for us), front-end calibration, RSSI calibration table.
+  - **FLRC has two documented workarounds** in the driver (double-rate sampling after setting the modulation, and
+    disabling the IF correlators), and Semtech notes the DC-DC regulator can cost sub-GHz sensitivity: milestone 2
+    compares DC-DC with LDO.
 - **2026-11-11. Opus:** upstream libopus built from source as a component, fixed point, pinned by version. The same
   code then runs on the ESP32-S3, the ESP32-P4, the host tests and (through cgo) the Go server. Espressif's
   `esp_audio_codec` is a prebuilt binary and cannot run in host tests. CPU load is measured in milestone 1.
 
-- **2026-11-11. ESP-IDF v6.1 (Will's choice), pinned in each project.** The install is on hold while Will's internet is
-  slow. The v6.0 compilers (esp-15.2.0_20251204) are already in `~/.espressif` from an earlier install, so what is
-  missing is mainly the IDF source tree. Until then everything is written to build and test on the Mac: the protocol
-  library and the chip drivers have no ESP-IDF calls in them, and each gets host tests.
+- **2026-11-11. ESP-IDF v6.1 (Will's choice), pinned in each project** (`idf_component.yml` and a check in each
+  project's `CMakeLists.txt`). Installed at `~/esp/esp-idf-v6.1`, next to the old v5.2.6. The protocol library and the
+  chip drivers have no ESP-IDF calls in them, so they also build and run their tests on the Mac
+  (`tools/host_test.sh`).
 - **2026-11-11. Join authentication uses SipHash-2-4** (128-bit network key, 32-bit tag). It is tiny, has no
   dependencies on the Mac, the ESP32 or in Go, and is strong enough to keep strangers out. AES for audio comes later
   and does not replace it.
@@ -101,4 +115,3 @@ addresses, and the netlist confirms them.
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
    unless Will objects. The 2025 class licence text still has to be read before this is fixed.
 2. Test tone frequency: proceeding with 921.5 MHz, selectable (section 1 row 8).
-3. When to install ESP-IDF v6.1 (needs a large download).
