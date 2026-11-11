@@ -12,3 +12,6 @@ dependencies.lock.orig
 .DS_Store
 .vscode/
 .idea/
+
+# Fetched datasheets (see docs/datasheets/README.md for sources)
+docs/datasheets/*.pdf

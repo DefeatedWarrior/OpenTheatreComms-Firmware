@@ -6,7 +6,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 build="$root/build/host"
 
-for dir in common; do
+for dir in common components/otc_drivers; do
     echo "== $dir"
     cmake -S "$root/$dir" -B "$build/$dir" -G Ninja -DCMAKE_BUILD_TYPE=Debug >/dev/null
     cmake --build "$build/$dir"
