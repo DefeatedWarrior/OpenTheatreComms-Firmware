@@ -2,9 +2,8 @@
 
 How to flash the test apps, what each test should show, and what a failure usually means.
 
-**Status:** the beltpack app builds and covers everything except the radio (those tests are being written). The
-base station app is not written yet. Nothing here has run on real boards yet: treat the first session as a test of the
-test app too, and send the log whatever happens.
+**Status:** both test apps build and cover every test in the brief. Nothing here has run on real boards yet: treat
+the first session as a test of the test apps too, and send the log whatever happens.
 
 ## One-time setup on the Mac
 
@@ -91,6 +90,7 @@ Run `auto` first. Fix what it finds before the hands-on tests: most of them depe
 | `xlr` | Loops the XLR mic to its earpiece for 10 s and prints the level every second | You hear yourself; speech reaches above −40 dBFS and stays below −1 dBFS | Samples all identical: DIN (IO7) or MCLK. Very low level: mic wiring (J3 pins 1 and 2, R20, C29), or the dynamic mic needs the optional preamp. Send me the "quietest second" figure |
 | `jack` | The same for the 3.5 mm headset | As above | Very low level: no mic bias (R32), C37, or a 3-pole plug |
 | `sense` | Reads the jack sense voltage with the bias off, on, and after you plug a headset in | Under 0.2 V, about 2.9 V, then clearly lower | 0 V with bias on: MICBIAS, R32 or R33. No drop when plugged: a headset without a mic. Send me the three numbers: they set the thresholds |
+| `radio` | Resets the radio, loads Semtech's chip patch, calibrates, then checks the ID, error flags, supply, interrupt line and SPI speeds | Version 01.18, patch loaded, no error flags, about 3300 mV, interrupt line rises, no wrong reads up to 4 MHz | "Stopped at: read version" with BUSY stuck high: BUSY (IO14), NRESET (IO47) or the module's 3.3 V (FB2). Version 00.00 or FF.FF: an SPI line (IO10 to IO13, R13 to R16). "Crystal did not start": the module. Interrupt never rises: DIO6 (IO21). Send me the fastest clean SPI speed |
 | `off` | Releases the power latch (run by name only) | The pack switches off, even on USB. The side button turns it back on | Still running: side button held, or D2/D3/R7 |
 
 Things to tell me from the first session, because the firmware depends on them:
@@ -102,10 +102,78 @@ Things to tell me from the first session, because the firmware depends on them:
 5. Whether "USB present" reads 0 when you unplug USB while running on the battery (watch for the OLED staying on; a
    later version shows it on screen).
 
-### Not in the app yet
+### Radio tests with two boards
 
-- Radio ID, test tone, ping between two boards, antenna A/B.
+These transmit, so fit antennas first (or 50 ohm loads). They are run by name, not by `all`. All of them use 921.5 MHz.
+
+| Test | What it does | A pass looks like | If it fails |
+|---|---|---|---|
+| `pong [seconds]` | Answers pings for 3 minutes (or the time given). Start this on one board first | "N pings answered" | Nothing heard: the other board's `ping` is not running, or an antenna or U.FL lead is off |
+| `ping [dBm] [count]` | Sends 200 pings at 0 dBm (or as given) and reports how many were answered, the signal strength each way, how far it is above the noise, the frequency offset and the round-trip time | Nearly all answered with the boards a metre apart | "Did not finish sending": the PA or the interrupt line. All lost at a metre: antenna path (C16, the switch U7, C18/C19, U.FL). Send me the whole report |
+| `ant [dBm]` | 60 pings on antenna A, then 60 on antenna B | Both answered. Then unplug one antenna and run it again: that side should drop by 20 dB or more | No difference with an antenna unplugged: the switch is not switching (IO48, R18, U7) |
+| `carrier [seconds] [dBm] [kHz]` | A steady unmodulated carrier, by default 15 s at +10 dBm on 921.5 MHz, for a spectrum analyser, SDR or power meter | A single clean line at the set frequency | Nothing: PA or antenna path. Off frequency by more than about 20 kHz: tell me |
+
+FLRC gives no signal-to-noise figure, so the report shows how far each reply was above the board's measured noise
+floor instead. For a range walk: `pong 600` on one board, then repeat `ping 10` on the other as you move away.
 
 ## Base station
 
-To come.
+The NANO has two USB ports with different jobs:
+
+- **USB-C:** flashing and the test console (it goes to a serial chip, not to the ESP32-P4's USB).
+- **USB-A:** the host port, where the operator's beltpack plugs in.
+
+### Which build: check the ESP32-P4's revision first
+
+ESP32-P4 chips before revision 3.0 and from 3.0 on need different builds, and one will not run on the other. Plug the
+NANO's USB-C into the Mac and run:
+
+```bash
+python -m esptool -p /dev/cu.usbmodemXXXX chip-id
+```
+
+It prints a line like `Chip type: ESP32-P4 (revision v1.3)`. (The port may be named `/dev/cu.wchusbserial…`.)
+
+### Build and flash
+
+```bash
+cd Firmware/bringup/base_test
+```
+
+Revision 3.0 or later:
+
+```bash
+idf.py -p /dev/cu.usbmodemXXXX build flash monitor
+```
+
+Revision 0.x or 1.x:
+
+```bash
+idf.py -B build_rev1 -D SDKCONFIG=sdkconfig.rev1 -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.rev1" -p /dev/cu.usbmodemXXXX build flash monitor
+```
+
+No buttons are needed: the NANO's serial chip resets it into flashing mode by itself. The first build downloads
+Espressif's USB host library (a few hundred kilobytes).
+
+### Tests
+
+| Test | What it does | A pass looks like | If it fails |
+|---|---|---|---|
+| `chip` | Prints the chip revision, checks flash and PSRAM sizes | 16 MB flash, 32 MB PSRAM | PSRAM 0: tell me, the PSRAM settings need adjusting for this NANO |
+| `i2c` | Checks the bus idles high, then looks for every chip | 0x18 (the NANO's codec), 0x21, 0x3C and nothing else | 0x18 missing: the NANO is not seated. 0x21 missing: the TCA9555 or the carrier's 3.3 V regulator U3. 0x3C missing: OLED module pin order (must be GND, VCC, SCL, SDA) |
+| `expander` | Reads all 16 expander pins at rest | Keys read 1, unfitted radio pins read 1 | A 0 on a key: stuck or bridged. A 0 on an unfitted pin: a solder bridge to ground |
+| `radio` | As on the beltpack | As on the beltpack | BUSY is GPIO5, NRESET GPIO3, DIO6 GPIO4, SPI GPIO20 to 23 with R4 to R7 |
+| `keys` | Waits for the four talk keys, Menu, Back and the dial's push | All 7 seen, interrupt line low on a press | One never seen: that switch. Interrupt never low: GPIO26 or R11 |
+| `dial` | Asks for 5 clicks each way | At least 4 steps each way, opposite signs | No steps: ENC1 joints, R12/R13. Tell me the steps for 5 clicks |
+| `leds` | Lights each of the 12 lights red, green, blue, then all white | Talk key lights 1 to 4, then pack lights 1 to 8, each showing the three colours in order | None: level shifter U7 or R14. Stops part-way: the first dark light or the one before it. Wrong colours: tell me |
+| `oled` | Lights every pixel, then shows a test picture | As on the beltpack | Blank with 0x3C answering: contrast or a faulty module. Shifted picture: tell me |
+| `eth` | Starts Ethernet, waits for a link, then for a DHCP address | Link up at 100 Mb/s full duplex, an address and gateway printed | Needs a cable to a network with a DHCP server. PHY not found: the NANO |
+| `usb` | Waits 30 s for a beltpack on the USB-A port | A device with ID 303A:1001 at full speed | Nothing: the pack must be switched on (side button), the cable must carry data, and it must be the USB-A port |
+| `pong`, `ping`, `ant`, `carrier` | As on the beltpack | As on the beltpack | The antenna switch here is expander pin P07 through R9 |
+
+Things to tell me from the base's first session:
+
+1. The chip revision `chip` prints.
+2. The fastest clean SPI speed from `radio`.
+3. The dial's steps for 5 clicks.
+4. Whether a beltpack on USB-A also charges (its charge light or the pack's `charger` test).

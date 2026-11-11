@@ -110,6 +110,24 @@ addresses, and the netlist confirms them.
   dependencies on the Mac, the ESP32 or in Go, and is strong enough to keep strangers out. AES for audio comes later
   and does not replace it.
 
+- **2026-11-11. Radio settings in the first radio layer** (`components/otc_radio`), all to be revisited with
+  milestone 2's measurements:
+  - FLRC 1.3 Mb/s, 1.33 MHz bandwidth, 3/4 coding, BT 0.5, 16-bit preamble, 32-bit sync word, variable length,
+    16-bit CRC. Smallest packet the chip allows is 6 bytes.
+  - PA settings from Semtech's reference-board table for 600 to 960 MHz, one row per dBm from -9 to +22. Our module's
+    matching differs, so real output power must be measured before it is trusted.
+  - PA ramp 48 us (Semtech's default). Their FLRC protocol code uses 272 us "for best sensitivity"; that would cost
+    slot time, so it is a milestone 2 experiment, not the default.
+  - DC-DC regulator on (as Semtech's board); LDO is a setting.
+  - After a packet the chip stays in standby with the crystal running, so the next packet starts sooner.
+  - Semtech's RSSI calibration table is not loaded, so absolute RSSI may be a few dB out. Differences are fine.
+  - DIO6 carries every interrupt. The bring-up tests take it on a GPIO interrupt and time-stamp it.
+- **2026-11-11. Base station builds for both ESP32-P4 revision families.** Chips before revision 3.0 and from 3.0 on
+  are not binary compatible in ESP-IDF v6.1. The default build is for 3.0 and later; `sdkconfig.defaults.rev1`
+  switches to the older family. Which the NANO has is unknown until it arrives.
+- **2026-11-11. USB host library** is `espressif/usb` from Espressif's component registry (it left ESP-IDF itself in
+  v6), pinned to `^1.0.0` in `bringup/base_test/main/idf_component.yml`.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

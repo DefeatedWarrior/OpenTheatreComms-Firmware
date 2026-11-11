@@ -1,0 +1,11 @@
+# Base station: Waveshare ESP32-P4-NANO (16 MB flash, 32 MB PSRAM in the chip package).
+# The console is UART0 through the NANO's USB-C port (ESP-IDF's default for the P4).
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+CONFIG_SPIRAM=y
+# A PSRAM fault must show up as a failed test, not as a boot loop.
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

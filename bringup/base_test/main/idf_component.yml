@@ -1,0 +1,5 @@
+# Pins the ESP-IDF release this project is built and tested with, and the USB host library
+# (which is a separate component from ESP-IDF v6 on).
+dependencies:
+  idf: "~6.1.0"
+  espressif/usb: "^1.0.0"

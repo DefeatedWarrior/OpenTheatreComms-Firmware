@@ -18,3 +18,7 @@ docs/datasheets/*.pdf
 
 # Generated per build; sdkconfig.defaults is the source
 sdkconfig
+
+# Second build of base_test for older ESP32-P4 revisions
+sdkconfig.rev1
+build_rev1/

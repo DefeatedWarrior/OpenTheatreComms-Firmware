@@ -1,0 +1,5 @@
+# Extra settings for a NANO whose ESP32-P4 is older than revision 3.0 (0.x or 1.x).
+# A build for one family of revisions does not run on the other. Use with:
+#   idf.py -B build_rev1 -D SDKCONFIG=sdkconfig.rev1 \
+#          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.rev1" build
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
