@@ -1,0 +1,14 @@
+#!/bin/sh
+# Build and run every unit test that runs on the Mac (no boards, no ESP-IDF needed).
+# Usage: tools/host_test.sh
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+build="$root/build/host"
+
+for dir in common; do
+    echo "== $dir"
+    cmake -S "$root/$dir" -B "$build/$dir" -G Ninja -DCMAKE_BUILD_TYPE=Debug >/dev/null
+    cmake --build "$build/$dir"
+    ctest --test-dir "$build/$dir" --output-on-failure
+done

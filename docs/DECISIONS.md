@@ -88,8 +88,17 @@ addresses, and the netlist confirms them.
   code then runs on the ESP32-S3, the ESP32-P4, the host tests and (through cgo) the Go server. Espressif's
   `esp_audio_codec` is a prebuilt binary and cannot run in host tests. CPU load is measured in milestone 1.
 
+- **2026-11-11. ESP-IDF v6.1 (Will's choice), pinned in each project.** The install is on hold while Will's internet is
+  slow. The v6.0 compilers (esp-15.2.0_20251204) are already in `~/.espressif` from an earlier install, so what is
+  missing is mainly the IDF source tree. Until then everything is written to build and test on the Mac: the protocol
+  library and the chip drivers have no ESP-IDF calls in them, and each gets host tests.
+- **2026-11-11. Join authentication uses SipHash-2-4** (128-bit network key, 32-bit tag). It is tiny, has no
+  dependencies on the Mac, the ESP32 or in Go, and is strong enough to keep strangers out. AES for audio comes later
+  and does not replace it.
+
 ## 4. Waiting on Will
 
-1. ESP-IDF version and where to install it (installed: v5.2.6, end of life, P4 support incomplete).
-2. Radio channel plan, default power and test frequency (see section 1 row 8).
-3. Confirm the operator's pack on USB-A (section 1 row 1).
+1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
+   unless Will objects. The 2025 class licence text still has to be read before this is fixed.
+2. Test tone frequency: proceeding with 921.5 MHz, selectable (section 1 row 8).
+3. When to install ESP-IDF v6.1 (needs a large download).

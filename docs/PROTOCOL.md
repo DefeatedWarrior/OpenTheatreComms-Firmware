@@ -1,0 +1,132 @@
+# Air protocol
+
+Version 0: still changing until milestone 3. The C code in `common/` is the reference; the Go server mirrors it and both
+are tested against the same byte vectors (in `common/test/`). Multi-byte fields are little-endian.
+
+Not covered yet: the radio settings (FLRC rate, sync word), Ethernet messages between base and server, and audio
+encryption. Slot times below are placeholders until milestone 2 measures the radio.
+
+## Frame
+
+Every cell runs a 20 ms frame, and hops to a new channel every frame.
+
+```
+| beacon | join | uplink 0 .. n-1 | mix gap | downlink 0 .. n-1 | idle |
+0                                                                  20 ms
+```
+
+- **Beacon:** the base, every frame. It carries the frame counter, the slot times and who owns each slot, so a pack needs
+  no timing compiled in: change the slot plan on the base and every pack follows.
+- **Join slot:** a pack that has the network key asks for a slot here.
+- **Uplink slot:** one per pack, every frame, talking or not. A pack that is not talking sends the 8-byte header only.
+- **Mix gap:** time for the mixer to turn uplinks into mixes.
+- **Downlink slot:** one per pack, carrying that pack's personal mix.
+
+Slot times travel in the beacon in 20 µs units (so 20 µs to 5.1 ms each). `otc_layout_*` in `frame.h` computes where
+each slot starts. With 0.9 ms slots, 9 packs fit; 12 need slots of about 0.7 ms.
+
+## Hopping
+
+The channel for a frame is `otc_hop_channel(seed, frame counter, channel count)`. Each run of *n* frames uses every
+channel once in a shuffled order, the order changes every run, and no channel is used twice running. Cells with different
+seeds collide on about one frame in *n*.
+
+Default channel plan: 7 channels, 918.0 to 927.0 MHz, 1.5 MHz apart (`hop.h`). This is a radio band setting: it changes
+only with Will's say-so.
+
+## Packets
+
+Byte 0 of every packet is the type (high four bits) and flags (low four bits).
+
+### Uplink (type 4): 8 bytes + control + audio, at most 96 bytes
+
+| Byte | Field |
+|---|---|
+| 0 | Type 4. Flags: 8 = control block follows, 4 = no audio, 2 = talking to the last caller (Reply) |
+| 1 | Pack ID, 1 to 254 |
+| 2–3 | Sequence: low 16 bits of the frame counter |
+| 4 | Low four bits: talk keys open (bit *n* = key *n*+1). High four bits: keys being called on |
+| 5 | Battery percent in bits 0–6, bit 7 = charging |
+| 6 | Low four bits: downlink signal strength step. High four bits: downlinks missed in the last 16 frames |
+| 7 | Low four bits: control acknowledgement. High four bits: control number |
+| … | Control block, if flagged: length (type + payload), type, payload (up to 22 bytes) |
+| … | One Opus frame (up to 64 bytes), if any |
+
+The key and call bits are resent every frame, so a lost packet cannot leave a talk stuck open.
+
+### Downlink (type 5): same shape
+
+| Byte | Field |
+|---|---|
+| 0 | Type 5. Flags: 8 = control block follows, 4 = no audio (play silence), 2 = you are being called |
+| 1 | Pack ID |
+| 2–3 | Sequence |
+| 4 | Caller's pack ID, 0 if none |
+| 5 | Low four bits: someone is talking on the channel behind key *n*+1. High four bits: keys to flash for a call |
+| 6 | The base's view of this pack's uplink: signal step and losses, as in the uplink |
+| 7 | Control acknowledgement and number |
+
+Signal strength steps are 5 dB: step 0 is −110 dBm or weaker, step 15 is −35 dBm or stronger.
+
+### Beacon (type 1): 15 bytes + one byte per slot + optional control block
+
+| Byte | Field |
+|---|---|
+| 0 | Type 1. Flags: 8 = join slot open, 4 = a server is mixing, 2 = server expected but quiet, 1 = control block follows |
+| 1 | Protocol version |
+| 2–3 | Network ID |
+| 4 | Cell (base) ID |
+| 5–8 | Frame counter |
+| 9 | Number of slot pairs, 1 to 12 |
+| 10–14 | Beacon, join, uplink, gap and downlink times, each in 20 µs units |
+| 15… | Pack ID in each slot, 0 = free |
+| … | Control block, if flagged: a join answer |
+
+A pack ignores a beacon whose slot plan does not fit in 20 ms, or that says a server is both mixing and missing.
+
+### Join request (type 2): 18 bytes
+
+| Byte | Field |
+|---|---|
+| 0 | Type 2 |
+| 1 | Protocol version |
+| 2–3 | Network ID |
+| 4–9 | The pack's permanent ID (its MAC address) |
+| 10–13 | A fresh random number |
+| 14–17 | Tag: SipHash-2-4 over bytes 0–13 and the current frame counter, keyed with the network key |
+
+The base answers with a control block of type `JOIN_ACK` in a beacon: the pack's permanent ID, its new pack ID, its slot,
+and a tag over those and the request's random number. A stranger without the key cannot make a valid request, a recorded
+request fails in any later frame, and a pack only accepts the answer to its own latest request.
+
+Known gap in version 0: once joined, uplinks and downlinks are not authenticated or encrypted. That arrives with AES.
+
+## Control messages
+
+Configuration, key profiles and levels must arrive even though audio is never resent. Each header carries a 4-bit control
+number and a 4-bit acknowledgement. The sender repeats its control block in every packet until the other end
+acknowledges that number, then sends the next. Numbers run 1 to 15 and wrap; 0 means "none yet". Both ends start again
+from zero when a pack joins. See `ctrl.h`.
+
+| Type | Message | Direction |
+|---|---|---|
+| 0x01 | Join answer | beacon |
+| 0x02 | Join refused | beacon |
+| 0x10 | Key profile | to pack |
+| 0x11 | Listen levels | both |
+| 0x12 | Name | to pack |
+| 0x13 | Configuration | to pack |
+
+Payload formats for 0x02 and 0x10 onwards are defined in milestone 4.
+
+## Talk keys
+
+`keys.h` holds the key behaviour used by both the pack and the base's operator keys:
+
+- **Latching:** each press toggles talk.
+- **Momentary:** talk while held.
+- **Auto:** a tap latches; a hold (400 ms or more) talks only while held; any press on a latched key unlatches it.
+- **Call:** a second tap within 350 ms of a tap sends a call on that key, for as long as it is held and at least one
+  second. A double-tap leaves the key's talk state as it was before the first tap.
+
+The three times are settings.

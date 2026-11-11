@@ -1,0 +1,190 @@
+/*
+ * OpenTheatreComms air protocol: packet formats shared by the beltpack, the base station,
+ * the simulator and (mirrored in Go) the mixer server. See docs/PROTOCOL.md.
+ *
+ * Portable C11, no heap, no I/O. Multi-byte fields are little-endian on the wire.
+ */
+#ifndef OTC_PROTOCOL_H
+#define OTC_PROTOCOL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Protocol version. 0 means "still changing": packs refuse to join a base with another version. */
+#define OTC_PROTO_VERSION 0
+
+/* Audio framing. */
+#define OTC_FRAME_US 20000u
+#define OTC_SAMPLE_RATE_HZ 16000u
+#define OTC_SAMPLES_PER_FRAME 320u
+
+/* Limits. */
+#define OTC_MAX_SLOTS 12u       /* uplink/downlink slot pairs per cell */
+#define OTC_NUM_KEYS 4u         /* talk keys per pack */
+#define OTC_PACK_ID_NONE 0u     /* pack IDs are 1..254 */
+#define OTC_PACK_ID_MAX 254u
+#define OTC_UID_BYTES 6u        /* a pack's permanent ID (its MAC address) */
+#define OTC_KEY_BYTES 16u       /* shared network key */
+
+/* Sizes. A slot is timed for the largest packet, so these are hard limits. */
+#define OTC_HDR_BYTES 8u
+#define OTC_AUDIO_MAX_BYTES 64u /* one Opus frame: 24 kb/s for 20 ms is 60 bytes */
+#define OTC_CTRL_MAX_BYTES 24u  /* control block on the wire: length, type, payload */
+#define OTC_CTRL_PAYLOAD_MAX (OTC_CTRL_MAX_BYTES - 2u)
+#define OTC_PKT_MAX_BYTES (OTC_HDR_BYTES + OTC_CTRL_MAX_BYTES + OTC_AUDIO_MAX_BYTES)
+#define OTC_BEACON_FIXED_BYTES 15u
+#define OTC_BEACON_MAX_BYTES (OTC_BEACON_FIXED_BYTES + OTC_MAX_SLOTS + OTC_CTRL_MAX_BYTES)
+#define OTC_JOIN_REQ_BYTES 18u
+
+/* Packet type: the high four bits of the first byte. The low four bits are per-type flags. */
+typedef enum {
+    OTC_PKT_INVALID = 0,
+    OTC_PKT_BEACON = 1,
+    OTC_PKT_JOIN_REQ = 2,
+    OTC_PKT_UPLINK = 4,
+    OTC_PKT_DOWNLINK = 5,
+} otc_pkt_type_t;
+
+/* Control message types. Payload formats are in docs/PROTOCOL.md. */
+typedef enum {
+    OTC_CTRL_JOIN_ACK = 0x01, /* beacon only: a pack's ID and slot */
+    OTC_CTRL_JOIN_NAK = 0x02, /* beacon only: join refused */
+    OTC_CTRL_KEY_PROFILE = 0x10,
+    OTC_CTRL_LEVELS = 0x11,
+    OTC_CTRL_NAME = 0x12,
+    OTC_CTRL_CONFIG = 0x13,
+} otc_ctrl_type_t;
+
+/* A control block: on the wire it is [length][type][payload], where length counts type + payload. */
+typedef struct {
+    uint8_t type;
+    uint8_t len; /* payload bytes, 0..OTC_CTRL_PAYLOAD_MAX */
+    const uint8_t *data;
+} otc_ctrl_block_t;
+
+/* Frame layout, carried in every beacon so packs need no compiled-in timing. Microseconds,
+ * each a multiple of 20 and at most 5100. */
+typedef struct {
+    uint16_t beacon_us;
+    uint16_t join_us;
+    uint16_t up_us;   /* one uplink slot */
+    uint16_t gap_us;  /* mix gap between the last uplink and the first downlink */
+    uint16_t down_us; /* one downlink slot */
+    uint8_t n_slots;  /* 1..OTC_MAX_SLOTS */
+} otc_layout_t;
+
+/* Uplink: pack to base, once per frame, whether or not the pack is talking. */
+typedef struct {
+    uint8_t pack_id;
+    uint16_t seq;        /* low 16 bits of the frame counter the audio belongs to */
+    uint8_t key_mask;    /* bit n: talk key n+1 is open. Resent every frame */
+    uint8_t call_mask;   /* bit n: calling on key n+1 */
+    bool reply;          /* talking to the last caller (Function button) */
+    uint8_t battery_pct; /* 0..100 */
+    bool charging;
+    uint8_t loss;        /* downlinks missed in the last 16 frames, 0..15 */
+    uint8_t rssi_step;   /* downlink RSSI, see otc_rssi_to_step() */
+    uint8_t ctrl_seq;    /* control ARQ, see ctrl.h */
+    uint8_t ctrl_ack;
+    bool has_ctrl;
+    otc_ctrl_block_t ctrl;
+    const uint8_t *audio; /* one Opus frame, or NULL */
+    uint8_t audio_len;    /* 0: no audio this frame */
+} otc_uplink_t;
+
+/* Downlink: base to one pack, once per frame, carrying that pack's personal mix. */
+typedef struct {
+    uint8_t pack_id;
+    uint16_t seq;
+    bool call;         /* someone is calling this pack */
+    uint8_t caller_id; /* who, or OTC_PACK_ID_NONE */
+    uint8_t call_keys; /* bit n: flash key n+1 */
+    uint8_t activity;  /* bit n: someone is talking on the channel behind key n+1 */
+    uint8_t loss;      /* the base's view of this pack's uplink, same units as the uplink */
+    uint8_t rssi_step;
+    uint8_t ctrl_seq;
+    uint8_t ctrl_ack;
+    bool has_ctrl;
+    otc_ctrl_block_t ctrl;
+    const uint8_t *audio;
+    uint8_t audio_len; /* 0: silence */
+} otc_downlink_t;
+
+/* Beacon: base to everyone, first thing in every frame. */
+typedef struct {
+    bool join_open; /* the join slot may be used this frame */
+    bool server;    /* a mixer server is mixing (false: the base mixes by itself) */
+    bool no_server; /* networked mode, but the server has gone quiet */
+    uint8_t version;
+    uint16_t net_id;
+    uint8_t cell_id;
+    uint32_t frame; /* frame counter: drives hopping and sequence numbers */
+    otc_layout_t layout;
+    uint8_t slot_pack[OTC_MAX_SLOTS]; /* pack ID in each slot, OTC_PACK_ID_NONE if free */
+    bool has_ctrl;
+    otc_ctrl_block_t ctrl; /* broadcast control, for example a join answer */
+} otc_beacon_t;
+
+/* Join request: a pack that knows the network key asks for a slot, in the join slot. */
+typedef struct {
+    uint8_t version;
+    uint16_t net_id;
+    uint8_t uid[OTC_UID_BYTES];
+    uint32_t nonce; /* fresh random number per attempt */
+    uint32_t tag;   /* filled in by encode, checked by verify */
+} otc_join_req_t;
+
+/* Join answer: the payload of an OTC_CTRL_JOIN_ACK control block in a beacon. */
+#define OTC_JOIN_ACK_BYTES 12u
+typedef struct {
+    uint8_t uid[OTC_UID_BYTES];
+    uint8_t pack_id;
+    uint8_t slot;
+    uint32_t tag;
+} otc_join_ack_t;
+
+/* Type of a received packet, or OTC_PKT_INVALID. */
+otc_pkt_type_t otc_pkt_type(const uint8_t *buf, size_t len);
+
+/* Encoders return the number of bytes written, or 0 if the fields are out of range or the
+ * buffer is too small. Decoders return false for anything malformed; pointers in the decoded
+ * struct point into the input buffer. */
+size_t otc_uplink_encode(uint8_t *out, size_t cap, const otc_uplink_t *u);
+bool otc_uplink_decode(otc_uplink_t *u, const uint8_t *in, size_t len);
+
+size_t otc_downlink_encode(uint8_t *out, size_t cap, const otc_downlink_t *d);
+bool otc_downlink_decode(otc_downlink_t *d, const uint8_t *in, size_t len);
+
+size_t otc_beacon_encode(uint8_t *out, size_t cap, const otc_beacon_t *b);
+bool otc_beacon_decode(otc_beacon_t *b, const uint8_t *in, size_t len);
+
+/* The tag binds the request to the network key and to the frame it is sent in, so a recorded
+ * request cannot be replayed later. */
+size_t otc_join_req_encode(uint8_t *out, size_t cap, const otc_join_req_t *r,
+                           const uint8_t key[OTC_KEY_BYTES], uint32_t frame);
+bool otc_join_req_decode(otc_join_req_t *r, const uint8_t *in, size_t len);
+bool otc_join_req_verify(const uint8_t *in, size_t len, const uint8_t key[OTC_KEY_BYTES],
+                         uint32_t frame);
+
+/* The answer's tag covers the request's nonce, so a pack only accepts an answer to its own
+ * latest request. */
+size_t otc_join_ack_encode(uint8_t *out, size_t cap, const otc_join_ack_t *a,
+                           const uint8_t key[OTC_KEY_BYTES], uint32_t nonce);
+bool otc_join_ack_decode(otc_join_ack_t *a, const uint8_t *in, size_t len);
+bool otc_join_ack_verify(const uint8_t *in, size_t len, const uint8_t key[OTC_KEY_BYTES],
+                         uint32_t nonce);
+
+/* Link quality: RSSI in 5 dB steps. Step 0 is -110 dBm or weaker, step 15 is -35 dBm or stronger. */
+uint8_t otc_rssi_to_step(int rssi_dbm);
+int otc_step_to_rssi(uint8_t step);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* OTC_PROTOCOL_H */
