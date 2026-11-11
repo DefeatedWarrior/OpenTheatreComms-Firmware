@@ -15,3 +15,6 @@ dependencies.lock.orig
 
 # Fetched datasheets (see docs/datasheets/README.md for sources)
 docs/datasheets/*.pdf
+
+# Generated per build; sdkconfig.defaults is the source
+sdkconfig
