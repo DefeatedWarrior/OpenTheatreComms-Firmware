@@ -116,6 +116,42 @@ These transmit, so fit antennas first (or 50 ohm loads). They are run by name, n
 FLRC gives no signal-to-noise figure, so the report shows how far each reply was above the board's measured noise
 floor instead. For a range walk: `pong 600` on one board, then repeat `ping 10` on the other as you move away.
 
+## Milestone 1 on a beltpack: the audio loop
+
+Once a beltpack passes its bring-up tests, flash the real firmware instead:
+
+```bash
+cd Firmware/beltpack
+```
+
+```bash
+idf.py -p /dev/cu.usbmodemXXXX build flash monitor
+```
+
+You should hear yourself in the headset twice over: at once (sidetone, inside the codec chip) and a moment later
+(through Opus). Type `help` for the commands. The ones that matter:
+
+| Command | What it does |
+|---|---|
+| `stats` | Measurements since the last `stats`: encode and decode time per frame, CPU share, mic level, stack left |
+| `watch 30` | The same, once a second for 30 s |
+| `show` | Current settings |
+| `set loop direct` / `codec` / `off` | Bypass Opus (to compare), back to Opus, or silence (sidetone only) |
+| `set side 0` … `8` | Sidetone off, or -15 to +6 dB |
+| `set gain 40`, `set vol -6` | Mic gain and earpiece volume, in dB |
+| `set cx 0` … `10` | Opus effort: lower is less CPU, higher is better sound |
+| `set loss 10` | Throw away 10 % of frames on purpose, to hear what loss recovery does |
+| `set fec 0` / `1`, `set depth 1` / `2` | Loss recovery off or on; playout buffer one or two frames |
+| `set headset auto` / `xlr` / `jack` | Which headset: by jack sense, or forced |
+
+What I need back (paste the output):
+
+1. `stats` after a minute of talking at `set cx 0`, `3`, `5` and `8`: this is the CPU load the brief asks for.
+2. The "audio stack free" figure from those.
+3. How `set loss 10` sounds with `set fec 1` against `set fec 0`, and with `set depth 1` against `2`.
+4. Whether sidetone is in both ears on the 3.5 mm headset, and loud enough on the XLR one.
+5. Whether plugging and unplugging the 3.5 mm headset switches headsets by itself (the log says when it does).
+
 ## Base station
 
 The NANO has two USB ports with different jobs:

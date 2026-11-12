@@ -128,6 +128,30 @@ addresses, and the netlist confirms them.
 - **2026-11-11. USB host library** is `espressif/usb` from Espressif's component registry (it left ESP-IDF itself in
   v6), pinned to `^1.0.0` in `bringup/base_test/main/idf_component.yml`.
 
+- **2026-11-12. Opus build and settings.** libopus 1.6.1 from source, fixed point, working arrays on the stack
+  (`VAR_ARRAYS`), so the audio task needs a deep stack: 48 kB for now, to be trimmed to the measured need. Constant bit
+  rate so every frame is exactly 60 bytes at 24 kb/s and always fits its slot. Loss recovery (in-band FEC) on, told to
+  expect 10 % loss. Measured on the Mac with voice-like test audio: a lost frame rebuilt from the next packet has 7 %
+  error, against 74 % when it can only be concealed; codec delay 6.4 ms.
+- **2026-11-12. Playout buffer two frames deep by default.** One frame cannot recover a lost frame (the next packet
+  has not arrived yet); two can, at the cost of 20 ms. It is a setting (`set depth`), to be judged by ear and by the
+  delay budget in `ARCHITECTURE.md`.
+- **2026-11-12. Sidetone is the codec chip's analogue bypass path:** no delay, eight 3 dB steps. With the XLR headset
+  it drives one side of the bridged earpiece (6 dB quieter than the gain setting says); with the 3.5 mm headset it
+  reaches the right ear only. If that is not acceptable on real headsets, the fallback is a short digital path.
+- **2026-11-12. Mic bias stays on whichever headset is selected.** It only reaches the 3.5 mm jack (through R32), and
+  jack sense reads it, so switching it off for the XLR headset would blind the sensing.
+- **2026-11-12. Jack sense thresholds are placeholders** (a mic is present between 150 and 2600 mV) until the bring-up
+  `sense` test gives real figures.
+- **2026-11-12. Mixing rule:** each talker is heard once per listener, at the loudest level among the channels they
+  share, rather than once per shared channel. Otherwise a talker on two channels would be twice as loud to someone
+  listening to both.
+- **2026-11-12. Layout additions.** `boot/pwr_hold` holds the bootloader hook shared by both beltpack projects
+  (ESP-IDF's `BOOTLOADER_EXTRA_COMPONENT_DIRS`), and `components/` holds everything shared between projects.
+- **2026-11-12. The 50 to 60 ms delay target looks out of reach with next-frame mixing** (estimate about 73 ms with a
+  one-frame playout buffer). The options are in `ARCHITECTURE.md`; to be decided with Will after milestone 2's timing
+  measurements.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

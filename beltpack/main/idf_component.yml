@@ -1,0 +1,3 @@
+# Pins the ESP-IDF release this project is built and tested with.
+dependencies:
+  idf: "~6.1.0"
