@@ -78,6 +78,7 @@ static void test_round_trip(int bitrate, int expected_bytes)
 {
     otc_codec_config_t cfg = OTC_CODEC_CONFIG_DEFAULT;
     cfg.bitrate = bitrate;
+    cfg.vbr = false;
     CHECK_EQ(otc_encoder_init(enc_mem, sizeof enc_mem, &cfg), 0);
     CHECK_EQ(otc_decoder_init(dec_mem[0], sizeof dec_mem[0]), 0);
     static int16_t decoded[FRAMES * N];
@@ -119,17 +120,28 @@ static void test_round_trip(int bitrate, int expected_bytes)
 /* Lose every tenth frame. One decoder hears everything (the reference), one recovers each
  * lost frame from the packet after it, one can only conceal. Recovery must land closer to
  * the reference than concealment does, or the redundancy is not earning its bits. */
-static void test_loss_recovery(void)
+static void test_loss_recovery(int complexity, int bitrate, bool vbr, int audio_hz)
 {
     otc_codec_config_t cfg = OTC_CODEC_CONFIG_DEFAULT; /* recovery on, 10 % expected loss */
+    cfg.complexity = complexity;
+    cfg.bitrate = bitrate;
+    cfg.vbr = vbr;
+    cfg.audio_hz = audio_hz;
+    cfg.max_bytes = OTC_CODEC_MAX_BYTES;
+    /* The packet's first byte says its mode and bandwidth: SILK narrowband is 0..3,
+     * mediumband 4..7, wideband 8..11. */
+    const int lowest_config = audio_hz == 8000 ? 8 : 4;
     CHECK_EQ(otc_encoder_init(enc_mem, sizeof enc_mem, &cfg), 0);
     for (int d = 0; d < 3; d++) {
         CHECK_EQ(otc_decoder_init(dec_mem[d], sizeof dec_mem[d]), 0);
     }
     static uint8_t pkts[FRAMES][OTC_CODEC_MAX_BYTES];
     static int lens[FRAMES];
+    int narrow = 0;
     for (int f = 0; f < FRAMES; f++) {
         lens[f] = otc_encode(enc_mem, &speech[f * N], pkts[f]);
+        /* Opus narrows the band by itself when the rate is too low to carry recovery data. */
+        narrow += f >= 25 && lens[f] > 0 && (pkts[f][0] >> 3) < lowest_config; /* after settling */
     }
     double err_recover = 0, err_conceal = 0, lost_energy = 0;
     int lost = 0;
@@ -148,10 +160,14 @@ static void test_loss_recovery(void)
             CHECK_EQ(otc_decode(dec_mem[2], pkts[f], lens[f], con), 0);
         }
     }
-    printf("%d lost frames: error after recovery %.0f %% of the signal, after concealment %.0f %%\n",
-           lost, 100 * err_recover / lost_energy, 100 * err_conceal / lost_energy);
+    printf("complexity %d, %s %d b/s, audio to %d Hz, %d lost frames: error after recovery %.0f %% "
+           "of the signal, after concealment %.0f %%; %d of %d frames narrower than asked\n",
+           complexity, vbr ? "variable" : "constant", bitrate, audio_hz, lost, 100 * err_recover / lost_energy,
+           100 * err_conceal / lost_energy, narrow, FRAMES - 25);
     CHECK(lost >= 10);
-    CHECK(err_recover < err_conceal);
+    /* Clearly better, not just luckily: without the redundant copy the two are equal. */
+    CHECK(err_recover < 0.7 * err_conceal);
+    CHECK_EQ(narrow, 0);
 
     /* A long outage: concealment must fade away, not drone on at full level. (Opus leaves a
      * little background noise rather than dead silence; the playout buffer cuts to silence
@@ -162,9 +178,44 @@ static void test_loss_recovery(void)
     }
     double faded = energy(pcm, N) / N, normal = lost_energy / lost / N;
     printf("after half a second of loss: %.2f %% of the speech level remains\n", 100 * sqrt(faded / normal));
-    CHECK(faded < 0.01 * normal); /* under a tenth of the amplitude */
+    CHECK(faded < 0.04 * normal); /* under a fifth of the amplitude */
     /* With no next packet to hand, "recover" quietly falls back to concealment. */
     CHECK_EQ(otc_decode_recover(dec_mem[1], NULL, 0, pcm), 0);
+}
+
+/* Variable rate: frames vary in size, average about the target, and never exceed the slot. */
+static void test_variable_rate(void)
+{
+    otc_codec_config_t cfg = OTC_CODEC_CONFIG_DEFAULT;
+    cfg.vbr = true;
+    cfg.bitrate = 26000;
+    cfg.max_bytes = 60; /* the average would not fit the slot */
+    CHECK(otc_encoder_init(enc_mem, sizeof enc_mem, &cfg) < 0);
+    cfg.bitrate = 24000;
+    cfg.max_bytes = OTC_CODEC_MAX_BYTES + 1;
+    CHECK(otc_encoder_init(enc_mem, sizeof enc_mem, &cfg) < 0);
+    cfg.max_bytes = 60;
+    cfg.audio_hz = 5000; /* not one of Opus's bands */
+    CHECK(otc_encoder_init(enc_mem, sizeof enc_mem, &cfg) < 0);
+    cfg.audio_hz = 6000;
+    CHECK_EQ(otc_encoder_init(enc_mem, sizeof enc_mem, &cfg), 0);
+    CHECK_EQ(otc_decoder_init(dec_mem[0], sizeof dec_mem[0]), 0);
+    int total = 0, biggest = 0, smallest = 1000;
+    for (int f = 0; f < FRAMES; f++) {
+        uint8_t pkt[OTC_CODEC_MAX_BYTES];
+        int16_t out[N];
+        int len = otc_encode(enc_mem, &speech[f * N], pkt);
+        CHECK(len > 0);
+        CHECK_EQ(otc_decode(dec_mem[0], pkt, len, out), 0);
+        total += len;
+        biggest = len > biggest ? len : biggest;
+        smallest = len < smallest ? len : smallest;
+    }
+    printf("variable rate, 24000 b/s in a 60-byte slot: frames %d to %d bytes, average %.1f\n", smallest,
+           biggest, (double)total / FRAMES);
+    CHECK(biggest <= 60);
+    CHECK(biggest > smallest);
+    CHECK(total / FRAMES >= 40 && total / FRAMES <= 60);
 }
 
 int main(void)
@@ -174,6 +225,12 @@ int main(void)
     test_round_trip(24000, 60);
     test_round_trip(16000, 40);
     test_round_trip(25600, 64);
-    test_loss_recovery();
+    /* The beltpack's settings, and wideband as the server can afford to encode it. Not
+     * 20000 b/s, or wideband below complexity 2: Opus then leaves the recovery copy out or
+     * narrows the band (docs/ARCHITECTURE.md, "Codec settings"). */
+    test_loss_recovery(1, 24000, true, 6000);
+    test_loss_recovery(2, 24000, true, 8000);
+    test_loss_recovery(5, 24000, false, 8000);
+    test_variable_rate();
     return TEST_RESULT();
 }

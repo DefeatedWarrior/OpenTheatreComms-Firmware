@@ -152,8 +152,19 @@ addresses, and the netlist confirms them.
   one-frame playout buffer). The options are in `ARCHITECTURE.md`; to be decided with Will after milestone 2's timing
   measurements.
 
+- **2026-11-20. Pack codec settings changed after measuring on an ESP32-S3** (a LOLIN S3 Pro, same chip and PSRAM as
+  the beltpack module; figures in `ARCHITECTURE.md`, "Codec settings"). Complexity 3 at constant rate needed 18 ms
+  of a 20 ms frame on average and up to 30 ms, so it cannot work. New defaults: complexity 1, variable rate at
+  24 kb/s with every frame capped at the 64-byte slot, loss recovery on, audio up to 6 kHz. Worst frame measured:
+  60 % of the time budget. The 6 kHz limit is because Opus 1.6 only sends the recovery copy in wideband from
+  complexity 2. Supersedes the 2026-11-12 "constant bit rate" choice. The audio band is something people hear, so
+  this is put to Will: 6 kHz with loss recovery (default) or 8 kHz without it (`set band 8000`, `set fec 0`).
+- **2026-11-20. Beltpack flash and cache settings:** quad-speed flash, 32 kB instruction cache, 64 kB data cache
+  with 64-byte lines, PSRAM at 80 MHz. About 15 % faster Opus; costs 48 kB of internal RAM to the caches.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
    unless Will objects. The 2025 class licence text still has to be read before this is fixed.
 2. Test tone frequency: proceeding with 921.5 MHz, selectable (section 1 row 8).
+3. Pack audio band: 6 kHz with loss recovery (default) or 8 kHz without (see 2026-11-20).

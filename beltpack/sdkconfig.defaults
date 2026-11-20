@@ -15,3 +15,11 @@ CONFIG_FREERTOS_HZ=1000
 # The control loop (app_main) runs on core 1 with audio; core 0 is kept for the radio.
 CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Opus runs from flash: bigger caches, a 64-byte data line and quad-speed flash cut the time
+# lost to cache misses (measured with `bench`, see docs/ARCHITECTURE.md).
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+CONFIG_SPIRAM_SPEED_80M=y

@@ -1,5 +1,7 @@
 #include "otc/esp_i2c.h"
 
+#include <string.h>
+
 #include "driver/i2c_master.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -66,7 +68,15 @@ static int xfer(void *ctx, uint8_t addr, const uint8_t *w, size_t wlen, uint8_t 
             err = i2c_master_transmit_receive(dev, w, wlen, r, rlen, XFER_TIMEOUT_MS);
         }
     }
-    return err == ESP_OK ? OTC_OK : OTC_ERR_BUS;
+    if (err != ESP_OK) {
+        /* The IDF driver can leave stray bytes in the buffer when a chip does not answer
+         * (seen on a bare board: the address came back as the "value"). Never hand those on. */
+        if (r != NULL && rlen > 0) {
+            memset(r, 0, rlen);
+        }
+        return OTC_ERR_BUS;
+    }
+    return OTC_OK;
 }
 
 esp_err_t otc_esp_i2c_init(otc_i2c_t *bus, const otc_esp_i2c_config_t *cfg)

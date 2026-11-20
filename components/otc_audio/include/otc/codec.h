@@ -30,10 +30,16 @@ typedef struct {
     int complexity;        /* 0 (least CPU) .. 10 (best quality) */
     bool fec;              /* carry a low-rate copy of the previous frame in each packet */
     int expected_loss_pct; /* tells the encoder how much to spend on that copy, 0..100 */
+    bool vbr;              /* variable rate: frames average `bitrate` and vary in size */
+    int max_bytes;         /* the radio slot: no frame is ever bigger. 0: bitrate / 400 */
+    int audio_hz;          /* highest audio frequency carried: 4000, 6000 or 8000 (0: 8000) */
 } otc_codec_config_t;
 
-/* 24 kb/s (60 bytes a frame), complexity 3, loss recovery on for 10 % loss. */
-#define OTC_CODEC_CONFIG_DEFAULT {24000, 3, true, 10}
+/* What the beltpack uses: 24 kb/s variable rate, complexity 1, audio to 6 kHz, loss recovery
+ * on for 10 % loss. These fit the ESP32-S3's time budget with room to spare; Opus 1.6 only
+ * adds the recovery copy at complexity 1 and up, and in wideband (8 kHz) only from
+ * complexity 2, which does not fit (measured: docs/ARCHITECTURE.md, "Codec settings"). */
+#define OTC_CODEC_CONFIG_DEFAULT {24000, 1, true, 10, true, 0, 6000}
 
 /* Set up an encoder in `mem`. Returns 0, or a negative number if the memory is too small or
  * a setting is out of range. */
@@ -42,8 +48,8 @@ int otc_encoder_init(void *mem, size_t mem_bytes, const otc_codec_config_t *cfg)
 /* Change the settings of a running encoder. */
 int otc_encoder_configure(void *enc, const otc_codec_config_t *cfg);
 
-/* Encode one frame. Returns the number of bytes written to `out` (at most
- * OTC_CODEC_MAX_BYTES), or a negative number on error. */
+/* Encode one frame. Returns the number of bytes written to `out` (at most the configured
+ * max_bytes), or a negative number on error. */
 int otc_encode(void *enc, const int16_t pcm[OTC_CODEC_FRAME_SAMPLES], uint8_t out[OTC_CODEC_MAX_BYTES]);
 
 int otc_decoder_init(void *mem, size_t mem_bytes);

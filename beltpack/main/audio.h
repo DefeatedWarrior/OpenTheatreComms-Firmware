@@ -30,13 +30,15 @@ typedef enum {
     AUDIO_SET_BITRATE,    /* bits per second */
     AUDIO_SET_COMPLEXITY, /* 0..10 */
     AUDIO_SET_FEC,        /* 0 or 1 */
+    AUDIO_SET_VBR,        /* 0 = constant bit rate, 1 = variable (capped at the radio slot) */
+    AUDIO_SET_BAND,       /* highest audio frequency sent, Hz: 4000, 6000 or 8000 */
     AUDIO_SET_LOSS,       /* percent of frames to throw away on purpose, 0..90 */
     AUDIO_SET_DEPTH,      /* playout buffer depth in frames, 1..4 */
     AUDIO_SET_LOOP,       /* an audio_loop_t */
 } audio_setting_t;
 
 typedef struct {
-    int headset, mic_gain[2], volume, sidetone, bitrate, complexity, fec, loss, depth, loop;
+    int headset, mic_gain[2], volume, sidetone, bitrate, complexity, fec, vbr, band, loss, depth, loop;
 } audio_settings_t;
 
 typedef struct {

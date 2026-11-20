@@ -48,8 +48,12 @@ static audio_settings_t settings = {
     .volume = -10,
     .sidetone = 4,
     .bitrate = 24000,
-    .complexity = 3,
+    /* Complexity 1, variable rate, audio to 6 kHz: what fits the ESP32-S3's time budget with
+     * the loss-recovery copy included (docs/ARCHITECTURE.md, "Codec settings"). */
+    .complexity = 1,
     .fec = 1,
+    .vbr = 1,
+    .band = 6000, /* the recovery copy needs complexity 2 in wideband, which does not fit */
     .loss = 0,
     .depth = 2,
     .loop = AUDIO_LOOP_CODEC,
@@ -64,6 +68,9 @@ static otc_codec_config_t codec_config(void)
         .complexity = settings.complexity,
         .fec = settings.fec != 0,
         .expected_loss_pct = 10,
+        .vbr = settings.vbr != 0,
+        .audio_hz = settings.band,
+        .max_bytes = OTC_CODEC_MAX_BYTES, /* the radio slot holds a 64-byte frame */
     };
     return cfg;
 }
@@ -110,14 +117,20 @@ static void apply(const audio_cmd_t *cmd)
         break;
     case AUDIO_SET_BITRATE:
     case AUDIO_SET_COMPLEXITY:
-    case AUDIO_SET_FEC: {
+    case AUDIO_SET_FEC:
+    case AUDIO_SET_VBR:
+    case AUDIO_SET_BAND: {
         audio_settings_t old = settings;
         if (cmd->what == AUDIO_SET_BITRATE) {
             settings.bitrate = v;
         } else if (cmd->what == AUDIO_SET_COMPLEXITY) {
             settings.complexity = v;
-        } else {
+        } else if (cmd->what == AUDIO_SET_FEC) {
             settings.fec = v ? 1 : 0;
+        } else if (cmd->what == AUDIO_SET_VBR) {
+            settings.vbr = v ? 1 : 0;
+        } else {
+            settings.band = v;
         }
         otc_codec_config_t cfg = codec_config();
         if (otc_encoder_configure(encoder, &cfg) != 0) {

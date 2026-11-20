@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "audio.h"
+#include "bench.h"
 #include "driver/gpio.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -127,10 +128,10 @@ static int cmd_show(int argc, char **argv)
     static const char *const loops[] = {"codec", "direct", "off"};
     audio_settings_t s;
     audio_get_settings(&s);
-    printf("headset %s%s | gain xlr %d dB, jack %d dB | vol %d dB | side %d | rate %d b/s | cx %d | fec %d | "
+    printf("headset %s%s | gain xlr %d dB, jack %d dB | vol %d dB | side %d | rate %d b/s%s | band %d Hz | cx %d | fec %d | "
            "loss %d %% | depth %d | loop %s\n",
            s.headset ? "jack" : "xlr", headset_auto ? " (auto)" : "", s.mic_gain[0], s.mic_gain[1], s.volume,
-           s.sidetone, s.bitrate, s.complexity, s.fec, s.loss, s.depth, loops[s.loop]);
+           s.sidetone, s.bitrate, s.vbr ? " vbr" : " cbr", s.band, s.complexity, s.fec, s.loss, s.depth, loops[s.loop]);
     return 0;
 }
 
@@ -147,6 +148,8 @@ static int cmd_set(int argc, char **argv)
         {"rate", AUDIO_SET_BITRATE, "Opus bit rate, 6000..25600 b/s"},
         {"cx", AUDIO_SET_COMPLEXITY, "Opus complexity, 0..10"},
         {"fec", AUDIO_SET_FEC, "loss recovery data in each packet, 0 or 1"},
+        {"vbr", AUDIO_SET_VBR, "variable bit rate (frames vary, never over the slot), 0 or 1"},
+        {"band", AUDIO_SET_BAND, "highest audio frequency sent: 4000, 6000 or 8000 Hz"},
         {"loss", AUDIO_SET_LOSS, "throw away this percentage of frames, 0..90"},
         {"depth", AUDIO_SET_DEPTH, "playout buffer, 1..4 frames"},
     };
@@ -165,7 +168,11 @@ static int cmd_set(int argc, char **argv)
     }
     for (size_t i = 0; argc == 3 && i < sizeof names / sizeof names[0]; i++) {
         if (strcmp(argv[1], names[i].name) == 0) {
-            return audio_set(names[i].what, atoi(argv[2])) ? 0 : 1;
+            if (!audio_set(names[i].what, atoi(argv[2]))) {
+                printf("audio is not running (see the start-up log), or is busy: not changed\n");
+                return 1;
+            }
+            return 0;
         }
     }
     printf("set headset auto|xlr|jack\nset loop codec|direct|off\n");
@@ -200,6 +207,7 @@ static void start_console(void)
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) {
         ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
     }
+    bench_register();
     esp_console_register_help_command();
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
 }

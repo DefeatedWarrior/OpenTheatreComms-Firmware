@@ -68,6 +68,15 @@ prints what it read and what it expected:
 [  12360] RESULT i2c: FAIL (1 of 10 checks failed)
 ```
 
+To save a run to a file (to send, or compare later), `tools/console.py` types the commands and records everything:
+
+```bash
+python tools/console.py -p /dev/cu.usbmodemXXXX --reset --log beltpack-bringup.log auto
+```
+
+On a bare ESP32-S3 board with none of the beltpack's chips, `auto` takes about a second: `chip` passes and every
+other test fails at once with its hint, nothing hangs (checked on a LOLIN S3 Pro).
+
 Run `auto` first. Fix what it finds before the hands-on tests: most of them depend on I2C working.
 
 | Test | What it does | A pass looks like | If it fails |
@@ -139,16 +148,21 @@ You should hear yourself in the headset twice over: at once (sidetone, inside th
 | `set loop direct` / `codec` / `off` | Bypass Opus (to compare), back to Opus, or silence (sidetone only) |
 | `set side 0` … `8` | Sidetone off, or -15 to +6 dB |
 | `set gain 40`, `set vol -6` | Mic gain and earpiece volume, in dB |
-| `set cx 0` … `10` | Opus effort: lower is less CPU, higher is better sound |
+| `set cx 0` … `10` | Opus effort: lower is less CPU, higher is better sound (default 1; 2 and up do not fit) |
+| `set band 6000` / `8000` | Highest audio frequency sent; loss recovery only works at 6000 with complexity 1 |
+| `set vbr 1` / `0` | Variable bit rate (default, cheaper) or constant |
+| `bench` | Time Opus on this chip at every complexity (`bench modes 1` compares settings); live audio pauses |
 | `set loss 10` | Throw away 10 % of frames on purpose, to hear what loss recovery does |
 | `set fec 0` / `1`, `set depth 1` / `2` | Loss recovery off or on; playout buffer one or two frames |
 | `set headset auto` / `xlr` / `jack` | Which headset: by jack sense, or forced |
 
 What I need back (paste the output):
 
-1. `stats` after a minute of talking at `set cx 0`, `3`, `5` and `8`: this is the CPU load the brief asks for.
+1. `stats` after a minute of talking at the default settings, and at `set band 8000`: this is the CPU load the brief
+   asks for. (`bench` already gave the figures for Opus alone on a bare ESP32-S3; this checks the whole loop.)
 2. The "audio stack free" figure from those.
-3. How `set loss 10` sounds with `set fec 1` against `set fec 0`, and with `set depth 1` against `2`.
+3. How `set loss 10` sounds with `set fec 1` against `set fec 0`, and with `set depth 1` against `2`; and whether
+   `set band 8000` (no loss recovery at complexity 1) sounds noticeably better than the default 6000.
 4. Whether sidetone is in both ears on the 3.5 mm headset, and loud enough on the XLR one.
 5. Whether plugging and unplugging the 3.5 mm headset switches headsets by itself (the log says when it does).
 
