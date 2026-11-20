@@ -36,7 +36,8 @@ only with Will's say-so.
 
 ## Packets
 
-Byte 0 of every packet is the type (high four bits) and flags (low four bits).
+Byte 0 of every packet is the type (high four bits) and flags (low four bits). A flag bit with no meaning yet is sent
+as 0 and ignored when received, so a later version can give it one.
 
 ### Uplink (type 4): 8 bytes + control + audio, at most 96 bytes
 

@@ -122,8 +122,10 @@ when no server is present, the operator's beltpack as a local station over USB, 
 
 ## Mixer server (`server/`)
 
-Not started. Planned: Go, one mix per listener per frame, configuration and web page, main and standby instances,
-programme feed, loss logging for walk tests.
+Started. `server/protocol` is the Go copy of `common/` (packets, beacon layout, hopping, join tags), tested against
+`common/testdata/vectors.txt`, which the C code writes, so the two cannot drift apart unnoticed; and fuzzed. Planned:
+one mix per listener per frame, configuration and web page, main and standby instances, programme feed, loss logging
+for walk tests.
 
 ## Where the code is
 
@@ -140,6 +142,7 @@ programme feed, loss logging for walk tests.
 | `components/otc_bringup/` | Test runner and shared radio tests | Runs on a bare ESP32-S3 |
 | `boot/pwr_hold/` | Bootloader hook that raises PWR_HOLD | Built |
 | `bringup/beltpack_test/`, `bringup/base_test/` | Board test apps | Built; `beltpack_test` runs on a bare ESP32-S3 |
+| `server/` | Go mixer server: so far the protocol package | Tested against the C vectors, fuzzed |
 | `beltpack/` | Beltpack firmware, milestone 1 | Runs on a bare ESP32-S3 (console, settings, `bench`); audio needs a beltpack |
 | `tools/host_test.sh` | Builds and runs every Mac test | |
 

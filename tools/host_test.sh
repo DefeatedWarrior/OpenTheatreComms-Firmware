@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build and run every unit test that runs on the Mac (no boards, no ESP-IDF needed).
+# Build and run every unit test that runs on the Mac (no boards, no ESP-IDF needed): the C
+# libraries, and the Go server if Go is installed.
 # Usage: tools/host_test.sh
 set -eu
 
@@ -12,3 +13,11 @@ for dir in common components/otc_drivers components/otc_audio components/otc_set
     cmake --build "$build/$dir"
     ctest --test-dir "$build/$dir" --output-on-failure
 done
+
+# The Go server, checked against the same vectors the C code writes.
+if command -v go >/dev/null 2>&1; then
+    echo "== server"
+    (cd "$root/server" && go vet ./... && go test ./...)
+else
+    echo "== server: skipped (Go is not installed)"
+fi
