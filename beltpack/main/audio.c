@@ -42,22 +42,8 @@ static uint8_t encoder[OTC_ENCODER_BYTES] __attribute__((aligned(8)));
 static uint8_t decoder[OTC_DECODER_BYTES] __attribute__((aligned(8)));
 static otc_jitter_t playout;
 
-static audio_settings_t settings = {
-    .headset = OTC_HEADSET_XLR,
-    .mic_gain = {44, 30}, /* dynamic mic, electret mic */
-    .volume = -10,
-    .sidetone = 4,
-    .bitrate = 24000,
-    /* Complexity 1, variable rate, audio to 6 kHz: what fits the ESP32-S3's time budget with
-     * the loss-recovery copy included (docs/ARCHITECTURE.md, "Codec settings"). */
-    .complexity = 1,
-    .fec = 1,
-    .vbr = 1,
-    .band = 6000, /* the recovery copy needs complexity 2 in wideband, which does not fit */
-    .loss = 0,
-    .depth = 2,
-    .loop = AUDIO_LOOP_CODEC,
-};
+/* Set by audio_start from the stored settings (defaults: pack_settings.c). */
+static audio_settings_t settings;
 static audio_stats_t stats;
 static portMUX_TYPE stats_lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -100,11 +86,18 @@ static void apply(const audio_cmd_t *cmd)
         settings.headset = v ? 1 : 0;
         apply_headset();
         break;
-    case AUDIO_SET_MIC_GAIN:
-        if ((err = otc_nau88c22_set_mic_gain(&codec, v)) == OTC_OK) {
-            settings.mic_gain[settings.headset ? 1 : 0] = v;
+    case AUDIO_SET_GAIN_XLR:
+    case AUDIO_SET_GAIN_JACK: {
+        /* Each headset keeps its own gain; the chip only hears about the one in use. */
+        int which = cmd->what == AUDIO_SET_GAIN_JACK ? 1 : 0;
+        if (which == settings.headset) {
+            err = otc_nau88c22_set_mic_gain(&codec, v);
+        }
+        if (err == OTC_OK) {
+            settings.mic_gain[which] = v;
         }
         break;
+    }
     case AUDIO_SET_VOLUME:
         if ((err = otc_nau88c22_set_volume(&codec, v)) == OTC_OK) {
             settings.volume = v;
@@ -296,8 +289,11 @@ static void audio_task(void *arg)
     }
 }
 
-esp_err_t audio_start(const otc_i2c_t *bus)
+esp_err_t audio_start(const otc_i2c_t *bus, const audio_settings_t *initial)
 {
+    settings = *initial;
+    settings.loss = 0;
+    settings.loop = AUDIO_LOOP_CODEC;
     /* I2S first: it supplies the codec chip's master clock. */
     i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     chan.dma_frame_num = 160; /* 10 ms per block: a short queue keeps the delay down */

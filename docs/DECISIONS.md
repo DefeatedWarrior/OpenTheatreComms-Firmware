@@ -162,6 +162,15 @@ addresses, and the netlist confirms them.
 - **2026-11-20. Beltpack flash and cache settings:** quad-speed flash, 32 kB instruction cache, 64 kB data cache
   with 64-byte lines, PSRAM at 80 MHz. About 15 % faster Opus; costs 48 kB of internal RAM to the caches.
 
+- **2026-11-20. Settings storage.** One 32-bit NVS value per setting, key = console name, saved and committed on
+  every change (unchanged values are not rewritten). No version number: a setting whose meaning changes gets a new
+  key, and a stored value outside the current range falls back to the default. NVS may use the heap while writing;
+  that only happens when someone changes a setting, from the console or control task, which is allowed by the
+  "no heap during a show" rule's purpose (audio and radio never wait on it). If the NVS partition is unreadable it
+  is erased and the defaults used, rather than the pack refusing to start.
+- **2026-11-20. Mic gain is kept per headset** (`gain_xlr`, `gain_jack`) rather than "the headset in use", so
+  plugging in the other headset brings back its own level.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

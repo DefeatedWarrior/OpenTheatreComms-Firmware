@@ -24,7 +24,8 @@ typedef enum {
 /* Settings a command can change while audio runs. */
 typedef enum {
     AUDIO_SET_HEADSET,    /* 0 = XLR, 1 = 3.5 mm */
-    AUDIO_SET_MIC_GAIN,   /* dB, -12..55, for the selected headset */
+    AUDIO_SET_GAIN_XLR,   /* mic gain for the XLR headset, dB, -12..55 */
+    AUDIO_SET_GAIN_JACK,  /* mic gain for the 3.5 mm headset, dB, -12..55 */
     AUDIO_SET_VOLUME,     /* dB, -57..6 */
     AUDIO_SET_SIDETONE,   /* 0 = off, 1..8 */
     AUDIO_SET_BITRATE,    /* bits per second */
@@ -55,8 +56,9 @@ typedef struct {
     uint32_t bytes_per_frame; /* size of the last encoded frame */
 } audio_stats_t;
 
-/* Start the codec chip, I2S and the audio task. */
-esp_err_t audio_start(const otc_i2c_t *bus);
+/* Start the codec chip, I2S and the audio task, with these settings (loss and loop are
+ * ignored: audio always starts on the codec loop with no frames thrown away). */
+esp_err_t audio_start(const otc_i2c_t *bus, const audio_settings_t *initial);
 
 /* Ask the audio task to change a setting. Returns false if its queue is full. */
 bool audio_set(audio_setting_t what, int value);

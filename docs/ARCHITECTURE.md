@@ -106,6 +106,10 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
   queues are static, and tasks talk through fixed-size queues.
 - **Power:** the bootloader raises PWR_HOLD (`boot/pwr_hold`), the app latches it. Side button: tap = flashlight,
   hold = off.
+- **Settings:** a table in `beltpack/main/pack_settings.c` (name, allowed values, default), kept in NVS by
+  `components/otc_settings` and loaded before audio starts. A stored value the firmware no longer allows falls back
+  to its default; a broken store means defaults, not a pack that will not start. Written only when someone changes a
+  setting, from the console task, never from audio or radio.
 - **Faults:** a chip that does not answer is logged and worked around; it never stops audio or the console.
 - **Now (milestone 1):** mic to Opus to playout buffer to Opus to earpiece, back to back, with a console
   (`stats`, `watch`, `show`, `set`) to change settings and read CPU time per frame, stack use and levels, and `bench`
@@ -127,15 +131,16 @@ programme feed, loss logging for walk tests.
 |---|---|---|
 | `common/` | Packet formats, frame timing, hopping, control retries, talk-key logic, join authentication | Tested on the Mac |
 | `components/otc_drivers/` | Chip drivers: expander, LED driver, gauge, accelerometer, OLED, codec chip | Tested on the Mac |
-| `components/otc_audio/` | Opus wrapper, playout buffer, drift buffer, mixer | Tested on the Mac |
+| `components/otc_audio/` | Opus wrapper, playout buffer, drift buffer, mixer | Tested on the Mac; Opus timed on an ESP32-S3 |
+| `components/otc_settings/` | Stored settings: table, checks, load and save through a store | Tested on the Mac and on an ESP32-S3 |
 | `components/opus/` | libopus 1.6.1, unmodified, fixed point | Tested on the Mac through `otc_audio` |
 | `components/lr20xx_driver/` | Semtech's radio driver, unmodified | Built |
 | `components/otc_radio/` | Our radio layer: start-up, FLRC, send, receive | Built |
-| `components/otc_esp/` | ESP-IDF glue: pin maps, I2C bus, radio SPI layer | Built |
-| `components/otc_bringup/` | Test runner and shared radio tests | Built |
+| `components/otc_esp/` | ESP-IDF glue: pin maps, I2C bus, radio SPI layer, NVS settings store | Built; I2C and NVS run on an ESP32-S3 |
+| `components/otc_bringup/` | Test runner and shared radio tests | Runs on a bare ESP32-S3 |
 | `boot/pwr_hold/` | Bootloader hook that raises PWR_HOLD | Built |
-| `bringup/beltpack_test/`, `bringup/base_test/` | Board test apps | Built |
-| `beltpack/` | Beltpack firmware, milestone 1 | Built |
+| `bringup/beltpack_test/`, `bringup/base_test/` | Board test apps | Built; `beltpack_test` runs on a bare ESP32-S3 |
+| `beltpack/` | Beltpack firmware, milestone 1 | Runs on a bare ESP32-S3 (console, settings, `bench`); audio needs a beltpack |
 | `tools/host_test.sh` | Builds and runs every Mac test | |
 
 ## Building and testing

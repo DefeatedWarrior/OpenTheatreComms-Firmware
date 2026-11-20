@@ -1,0 +1,93 @@
+#include "pack_settings.h"
+
+#include <stdlib.h>
+
+#include "esp_log.h"
+#include "otc/esp_nvs_store.h"
+
+#define TAG "settings"
+
+static const int32_t BANDS[] = {4000, 6000, 8000};
+
+/* In pack_setting_t order. Keys are also the console names (`set vol -6`). */
+static const otc_setting_def_t DEFS[PS_COUNT] = {
+    [PS_HEADSET] = {"headset", 0, 2, PS_HEADSET_AUTO, NULL, 0, "0 = by jack sense, 1 = XLR, 2 = 3.5 mm"},
+    [PS_GAIN_XLR] = {"gain_xlr", -12, 55, 44, NULL, 0, "XLR headset mic gain, dB (dynamic mic)"},
+    [PS_GAIN_JACK] = {"gain_jack", -12, 55, 30, NULL, 0, "3.5 mm headset mic gain, dB (electret mic)"},
+    [PS_VOLUME] = {"vol", -57, 6, -10, NULL, 0, "earpiece volume, dB"},
+    [PS_SIDETONE] = {"side", 0, 8, 4, NULL, 0, "sidetone: 0 = off, 1..8 = -15..+6 dB"},
+    [PS_BITRATE] = {"rate", 6000, 25600, 24000, NULL, 0, "Opus bit rate, b/s (below 24000 narrows the band)"},
+    /* Complexity 1, variable rate, audio to 6 kHz: what fits the ESP32-S3's time budget with
+     * the loss-recovery copy included (docs/ARCHITECTURE.md, "Codec settings"). */
+    [PS_COMPLEXITY] = {"cx", 0, 10, 1, NULL, 0, "Opus complexity (2 and up do not fit in time)"},
+    [PS_FEC] = {"fec", 0, 1, 1, NULL, 0, "loss recovery copy in each packet"},
+    [PS_VBR] = {"vbr", 0, 1, 1, NULL, 0, "variable bit rate, never over the slot"},
+    [PS_BAND] = {"band", 4000, 8000, 6000, BANDS, 3, "highest audio frequency sent, Hz"},
+    [PS_DEPTH] = {"depth", 1, 4, 2, NULL, 0, "playout buffer, frames (2 can rebuild a lost one)"},
+};
+
+static int32_t values[PS_COUNT];
+static otc_store_t store;
+static otc_settings_t s = {DEFS, PS_COUNT, values, NULL};
+
+void pack_settings_init(void)
+{
+    if (otc_esp_nvs_store_open(&store, "pack") == ESP_OK) {
+        s.store = &store;
+    }
+    int rejected = otc_settings_load(&s);
+    if (rejected < 0) {
+        ESP_LOGE(TAG, "the settings table is wrong (a key too long or a bad default): fix pack_settings.c");
+        abort();
+    }
+    if (rejected > 0) {
+        ESP_LOGW(TAG, "%d stored setting(s) not allowed by this firmware: using the defaults for them", rejected);
+    }
+}
+
+otc_settings_t *pack_settings(void)
+{
+    return &s;
+}
+
+int32_t pack_setting(pack_setting_t which)
+{
+    return values[which];
+}
+
+void pack_settings_to_audio(audio_settings_t *out, bool jack_in_use)
+{
+    int32_t h = values[PS_HEADSET];
+    *out = (audio_settings_t){
+        .headset = h == PS_HEADSET_JACK || (h == PS_HEADSET_AUTO && jack_in_use),
+        .mic_gain = {values[PS_GAIN_XLR], values[PS_GAIN_JACK]},
+        .volume = values[PS_VOLUME],
+        .sidetone = values[PS_SIDETONE],
+        .bitrate = values[PS_BITRATE],
+        .complexity = values[PS_COMPLEXITY],
+        .fec = values[PS_FEC],
+        .vbr = values[PS_VBR],
+        .band = values[PS_BAND],
+        .loss = 0,
+        .depth = values[PS_DEPTH],
+        .loop = AUDIO_LOOP_CODEC,
+    };
+}
+
+int pack_setting_audio_id(pack_setting_t which)
+{
+    static const int ids[PS_COUNT] = {
+        [PS_HEADSET] = -1,
+        [PS_GAIN_XLR] = AUDIO_SET_GAIN_XLR,
+        [PS_GAIN_JACK] = AUDIO_SET_GAIN_JACK,
+        [PS_VOLUME] = AUDIO_SET_VOLUME,
+        [PS_SIDETONE] = AUDIO_SET_SIDETONE,
+        [PS_BITRATE] = AUDIO_SET_BITRATE,
+        [PS_COMPLEXITY] = AUDIO_SET_COMPLEXITY,
+        [PS_FEC] = AUDIO_SET_FEC,
+        [PS_VBR] = AUDIO_SET_VBR,
+        [PS_BAND] = AUDIO_SET_BAND,
+        [PS_DEPTH] = AUDIO_SET_DEPTH,
+    };
+    return ids[which];
+}

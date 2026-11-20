@@ -144,10 +144,10 @@ You should hear yourself in the headset twice over: at once (sidetone, inside th
 |---|---|
 | `stats` | Measurements since the last `stats`: encode and decode time per frame, CPU share, mic level, stack left |
 | `watch 30` | The same, once a second for 30 s |
-| `show` | Current settings |
+| `show` | Every setting, what it allows, and which headset is in use |
 | `set loop direct` / `codec` / `off` | Bypass Opus (to compare), back to Opus, or silence (sidetone only) |
 | `set side 0` … `8` | Sidetone off, or -15 to +6 dB |
-| `set gain 40`, `set vol -6` | Mic gain and earpiece volume, in dB |
+| `set gain_xlr 40`, `set gain_jack 30`, `set vol -6` | Mic gain for each headset and earpiece volume, in dB |
 | `set cx 0` … `10` | Opus effort: lower is less CPU, higher is better sound (default 1; 2 and up do not fit) |
 | `set band 6000` / `8000` | Highest audio frequency sent; loss recovery only works at 6000 with complexity 1 |
 | `set vbr 1` / `0` | Variable bit rate (default, cheaper) or constant |
@@ -155,6 +155,10 @@ You should hear yourself in the headset twice over: at once (sidetone, inside th
 | `set loss 10` | Throw away 10 % of frames on purpose, to hear what loss recovery does |
 | `set fec 0` / `1`, `set depth 1` / `2` | Loss recovery off or on; playout buffer one or two frames |
 | `set headset auto` / `xlr` / `jack` | Which headset: by jack sense, or forced |
+| `set defaults` | Every setting back to its default |
+
+Settings are kept through power-off (in NVS) and come back at the next start; `set loss` and `set loop` are test
+aids and are not kept.
 
 What I need back (paste the output):
 

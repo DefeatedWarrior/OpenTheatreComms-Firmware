@@ -14,6 +14,7 @@
 
 #include "audio.h"
 #include "bench.h"
+#include "pack_settings.h"
 #include "driver/gpio.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -40,8 +41,8 @@ static otc_i2c_t bus;
 static otc_tca9555_t exp_main;
 static adc_oneshot_unit_handle_t adc;
 static adc_cali_handle_t adc_cal;
-static bool headset_auto = true;
 static int jack_mv;
+static bool jack_present; /* jack sense's verdict: a 3.5 mm headset with a mic is plugged in */
 
 /* --- power --- */
 
@@ -125,61 +126,104 @@ static int cmd_show(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
+    static const char *const headsets[] = {"auto", "xlr", "jack"};
     static const char *const loops[] = {"codec", "direct", "off"};
-    audio_settings_t s;
-    audio_get_settings(&s);
-    printf("headset %s%s | gain xlr %d dB, jack %d dB | vol %d dB | side %d | rate %d b/s%s | band %d Hz | cx %d | fec %d | "
-           "loss %d %% | depth %d | loop %s\n",
-           s.headset ? "jack" : "xlr", headset_auto ? " (auto)" : "", s.mic_gain[0], s.mic_gain[1], s.volume,
-           s.sidetone, s.bitrate, s.vbr ? " vbr" : " cbr", s.band, s.complexity, s.fec, s.loss, s.depth, loops[s.loop]);
+    const otc_settings_t *st = pack_settings();
+    for (size_t i = 0; i < st->count; i++) {
+        const otc_setting_def_t *d = &st->defs[i];
+        char allowed[48];
+        otc_setting_describe(d, allowed, sizeof allowed);
+        if (i == PS_HEADSET) {
+            printf("  %-9s %-6s (auto, xlr or jack)  %s%s\n", d->key, headsets[st->values[i]], d->help,
+                   st->values[i] == d->def ? "" : "  [changed]");
+        } else {
+            printf("  %-9s %-6ld (%s)  %s%s\n", d->key, (long)st->values[i], allowed, d->help,
+                   st->values[i] == d->def ? "" : "  [changed]");
+        }
+    }
+    audio_settings_t a;
+    audio_get_settings(&a);
+    printf("  in use: %s headset | not kept: loss %d %%, loop %s\n", a.headset ? "3.5 mm" : "XLR", a.loss,
+           loops[a.loop]);
     return 0;
+}
+
+/* Send one stored setting to the audio task. False if audio is not running. */
+static bool apply_setting(pack_setting_t which, int32_t v)
+{
+    if (which == PS_HEADSET) {
+        return audio_set(AUDIO_SET_HEADSET, v == PS_HEADSET_JACK || (v == PS_HEADSET_AUTO && jack_present));
+    }
+    return audio_set((audio_setting_t)pack_setting_audio_id(which), (int)v);
+}
+
+static bool parse_int(const char *text, int32_t *out)
+{
+    char *end;
+    long v = strtol(text, &end, 10);
+    if (end == text || *end != '\0') {
+        return false;
+    }
+    *out = (int32_t)v;
+    return true;
 }
 
 static int cmd_set(int argc, char **argv)
 {
-    static const struct {
-        const char *name;
-        audio_setting_t what;
-        const char *help;
-    } names[] = {
-        {"gain", AUDIO_SET_MIC_GAIN, "mic gain for the headset in use, -12..55 dB"},
-        {"vol", AUDIO_SET_VOLUME, "earpiece volume, -57..6 dB"},
-        {"side", AUDIO_SET_SIDETONE, "sidetone, 0 = off, 1..8 = -15..+6 dB"},
-        {"rate", AUDIO_SET_BITRATE, "Opus bit rate, 6000..25600 b/s"},
-        {"cx", AUDIO_SET_COMPLEXITY, "Opus complexity, 0..10"},
-        {"fec", AUDIO_SET_FEC, "loss recovery data in each packet, 0 or 1"},
-        {"vbr", AUDIO_SET_VBR, "variable bit rate (frames vary, never over the slot), 0 or 1"},
-        {"band", AUDIO_SET_BAND, "highest audio frequency sent: 4000, 6000 or 8000 Hz"},
-        {"loss", AUDIO_SET_LOSS, "throw away this percentage of frames, 0..90"},
-        {"depth", AUDIO_SET_DEPTH, "playout buffer, 1..4 frames"},
-    };
-    if (argc == 3 && strcmp(argv[1], "headset") == 0) {
-        headset_auto = strcmp(argv[2], "auto") == 0;
-        if (!headset_auto) {
-            audio_set(AUDIO_SET_HEADSET, strcmp(argv[2], "jack") == 0);
+    otc_settings_t *st = pack_settings();
+    if (argc == 2 && strcmp(argv[1], "defaults") == 0) {
+        int err = otc_settings_reset(st);
+        bool running = true;
+        for (int i = 0; i < PS_COUNT; i++) {
+            running &= apply_setting((pack_setting_t)i, st->values[i]);
         }
-        return 0;
+        printf("back to defaults%s%s\n", err == OTC_OK ? "" : " (but the stored copy could not be erased)",
+               running ? "" : "; audio is not running, so they apply at the next start");
+        return err == OTC_OK ? 0 : 1;
     }
+    /* Test aids, never kept. */
     if (argc == 3 && strcmp(argv[1], "loop") == 0) {
         int v = strcmp(argv[2], "codec") == 0 ? AUDIO_LOOP_CODEC
                 : strcmp(argv[2], "direct") == 0 ? AUDIO_LOOP_DIRECT : AUDIO_LOOP_OFF;
-        audio_set(AUDIO_SET_LOOP, v);
-        return 0;
+        return audio_set(AUDIO_SET_LOOP, v) ? 0 : 1;
     }
-    for (size_t i = 0; argc == 3 && i < sizeof names / sizeof names[0]; i++) {
-        if (strcmp(argv[1], names[i].name) == 0) {
-            if (!audio_set(names[i].what, atoi(argv[2]))) {
-                printf("audio is not running (see the start-up log), or is busy: not changed\n");
-                return 1;
-            }
-            return 0;
-        }
+    if (argc == 3 && strcmp(argv[1], "loss") == 0) {
+        return audio_set(AUDIO_SET_LOSS, atoi(argv[2])) ? 0 : 1;
     }
-    printf("set headset auto|xlr|jack\nset loop codec|direct|off\n");
-    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
-        printf("set %-5s <n>   %s\n", names[i].name, names[i].help);
+    int index = argc == 3 ? otc_settings_find(st, argv[1]) : -1;
+    if (index < 0) {
+        printf("set <name> <value>   change a setting and keep it (names and values: show)\n"
+               "set defaults         every setting back to its default\n"
+               "set loss <0..90>     throw away this share of frames (test aid, not kept)\n"
+               "set loop codec|direct|off   what the earpiece carries (test aid, not kept)\n");
+        return 1;
     }
-    return 1;
+    int32_t v;
+    if (index == PS_HEADSET && strcmp(argv[2], "auto") == 0) {
+        v = PS_HEADSET_AUTO;
+    } else if (index == PS_HEADSET && strcmp(argv[2], "xlr") == 0) {
+        v = PS_HEADSET_XLR;
+    } else if (index == PS_HEADSET && strcmp(argv[2], "jack") == 0) {
+        v = PS_HEADSET_JACK;
+    } else if (!parse_int(argv[2], &v)) {
+        printf("%s: '%s' is not a number\n", argv[1], argv[2]);
+        return 1;
+    }
+    int err = otc_settings_set(st, index, v);
+    if (err == OTC_ERR_ARG) {
+        char allowed[48];
+        otc_setting_describe(&st->defs[index], allowed, sizeof allowed);
+        printf("%s: %ld is not allowed (%s)\n", argv[1], (long)v, allowed);
+        return 1;
+    }
+    if (err != OTC_OK) {
+        printf("%s: changed, but could not be stored: it will be lost at power-off\n", argv[1]);
+    }
+    if (!apply_setting((pack_setting_t)index, v)) {
+        printf("%s: kept; audio is not running (see the start-up log), so it applies at the next start\n",
+               argv[1]);
+    }
+    return err == OTC_OK ? 0 : 1;
 }
 
 static int cmd_off(int argc, char **argv)
@@ -200,8 +244,8 @@ static void start_console(void)
     static const esp_console_cmd_t cmds[] = {
         {.command = "stats", .help = "Audio measurements since the last call", .func = cmd_stats},
         {.command = "watch", .help = "Measurements every second: watch [seconds]", .func = cmd_watch},
-        {.command = "show", .help = "Current settings", .func = cmd_show},
-        {.command = "set", .help = "Change a setting: set <name> <value> (set alone lists them)", .func = cmd_set},
+        {.command = "show", .help = "Settings, their allowed values, and which headset is in use", .func = cmd_show},
+        {.command = "set", .help = "Change a setting and keep it: set <name> <value>, set defaults", .func = cmd_set},
         {.command = "off", .help = "Switch the pack off", .func = cmd_off},
     };
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) {
@@ -241,7 +285,8 @@ static void jack_sense_poll(void)
     if (votes >= 3) {
         votes = 0;
         current = want;
-        if (headset_auto) {
+        jack_present = want;
+        if (pack_setting(PS_HEADSET) == PS_HEADSET_AUTO) {
             ESP_LOGI(TAG, "jack sense %d mV: using the %s headset", jack_mv, want ? "3.5 mm" : "XLR");
             audio_set(AUDIO_SET_HEADSET, want);
         }
@@ -296,8 +341,12 @@ void app_main(void)
         ESP_LOGE(TAG, "main IO expander (0x21) not answering: buttons and power-off will not work");
     }
 
-    /* A fault in audio is reported, not fatal: the console stays up to investigate. */
-    esp_err_t err = audio_start(&bus);
+    pack_settings_init();
+    /* A fault in audio is reported, not fatal: the console stays up to investigate. Jack sense
+     * has not run yet, so "by jack sense" starts on the XLR headset and switches if needed. */
+    audio_settings_t initial;
+    pack_settings_to_audio(&initial, false);
+    esp_err_t err = audio_start(&bus, &initial);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "audio did not start (%s)", esp_err_to_name(err));
     }
