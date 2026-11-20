@@ -37,3 +37,9 @@ foreach(t codec jitter mix)
     target_compile_options(test_${t} PRIVATE -Wall -Wextra -Werror)
     add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+
+# The mixer vectors shared with the Go server (see common/CMakeLists.txt).
+add_executable(gen_mix_vectors test/gen_mix_vectors.c)
+target_link_libraries(gen_mix_vectors PRIVATE otc_audio)
+target_compile_options(gen_mix_vectors PRIVATE -Wall -Wextra -Werror)
+add_test(NAME mix_vectors COMMAND gen_mix_vectors --check ${CMAKE_CURRENT_SOURCE_DIR}/testdata/mix_vectors.txt)

@@ -44,3 +44,10 @@ foreach(t protocol frame_hop ctrl keys)
     target_compile_options(test_${t} PRIVATE -Wall -Wextra -Werror)
     add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+
+# The protocol vectors shared with the Go server: this fails if testdata/vectors.txt is not
+# what the code produces (tools/update_vectors.sh rewrites it).
+add_executable(gen_vectors test/gen_vectors.c)
+target_link_libraries(gen_vectors PRIVATE otc_common)
+target_compile_options(gen_vectors PRIVATE -Wall -Wextra -Werror)
+add_test(NAME vectors COMMAND gen_vectors --check ${CMAKE_CURRENT_SOURCE_DIR}/testdata/vectors.txt)
