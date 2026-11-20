@@ -171,6 +171,11 @@ addresses, and the netlist confirms them.
 - **2026-11-20. Mic gain is kept per headset** (`gain_xlr`, `gain_jack`) rather than "the headset in use", so
   plugging in the other headset brings back its own level.
 
+- **2026-11-20. Server Opus is the system libopus through cgo** (`brew install opus pkg-config`, or `apt install
+  libopus-dev pkg-config`), not a Go port: it is the reference implementation and the same version as the firmware's.
+  The server encodes at complexity 5, 8 kHz audio, loss recovery on: a PC can afford it, and the packs decode any
+  Opus stream whatever settings made it.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
