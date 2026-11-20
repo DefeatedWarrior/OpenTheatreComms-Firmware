@@ -14,12 +14,14 @@
 
 #include "audio.h"
 #include "bench.h"
+#include "frame_test.h"
 #include "pack_settings.h"
 #include "driver/gpio.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_console.h"
+#include "esp_flash.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -252,6 +254,7 @@ static void start_console(void)
         ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
     }
     bench_register();
+    frame_test_register();
     esp_console_register_help_command();
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
 }
@@ -339,6 +342,17 @@ void app_main(void)
     ESP_ERROR_CHECK(otc_esp_i2c_init(&bus, &i2c));
     if (otc_tca9555_init(&exp_main, &bus, BP_I2C_EXP_MAIN) != OTC_OK) {
         ESP_LOGE(TAG, "main IO expander (0x21) not answering: buttons and power-off will not work");
+    }
+
+    /* For the flash auto-suspend check (docs/BRINGUP.md): which flash chip this module has. */
+#ifdef CONFIG_SPI_FLASH_AUTO_SUSPEND
+    const char *suspend = "on";
+#else
+    const char *suspend = "off";
+#endif
+    uint32_t flash_id = 0;
+    if (esp_flash_read_id(NULL, &flash_id) == ESP_OK) {
+        ESP_LOGI(TAG, "flash chip id %06lX, auto-suspend %s", (unsigned long)flash_id, suspend);
     }
 
     pack_settings_init();

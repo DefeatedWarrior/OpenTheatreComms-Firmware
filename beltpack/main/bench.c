@@ -223,8 +223,60 @@ static void bench_task(void *arg)
     vTaskSuspend(NULL);
 }
 
+/* Load for other tests: encode and decode without pause (a pause of one tick every ten
+ * frames) at the audio task's priority, so core 1 and the shared cache are as busy as Opus
+ * can make them. */
+static volatile bool load_on;
+static TaskHandle_t load_task;
+
+static void bench_load_task(void *arg)
+{
+    (void)arg;
+    otc_codec_config_t cfg = OTC_CODEC_CONFIG_DEFAULT;
+    otc_encoder_init(enc_mem, sizeof enc_mem, &cfg);
+    otc_decoder_init(dec_mem, sizeof dec_mem);
+    static int16_t pcm[N], out[N];
+    static uint8_t pkt[OTC_CODEC_MAX_BYTES];
+    for (int f = 0; load_on; f++) {
+        speech_frame(pcm, f);
+        int len = otc_encode(enc_mem, pcm, pkt);
+        if (len > 0) {
+            otc_decode(dec_mem, pkt, len, out);
+        }
+        if (f % 10 == 9) {
+            vTaskDelay(1);
+        }
+    }
+    xSemaphoreGive(done);
+    vTaskSuspend(NULL);
+}
+
+bool bench_load(bool on)
+{
+    if (done == NULL) {
+        done = xSemaphoreCreateBinaryStatic(&done_storage);
+    }
+    if (on && load_task == NULL) {
+        load_on = true;
+        load_task = xTaskCreateStaticPinnedToCore(bench_load_task, "opusload", BENCH_STACK_BYTES / sizeof(StackType_t),
+                                                  NULL, BENCH_PRIORITY - 1, stack, &tcb, BENCH_CORE);
+        return load_task != NULL;
+    }
+    if (!on && load_task != NULL) {
+        load_on = false;
+        xSemaphoreTake(done, portMAX_DELAY);
+        vTaskDelete(load_task);
+        load_task = NULL;
+    }
+    return true;
+}
+
 static int cmd_bench(int argc, char **argv)
 {
+    if (load_task != NULL) {
+        printf("the Opus load of another test is running\n");
+        return 1;
+    }
     job.modes = argc > 1 && strcmp(argv[1], "modes") == 0;
     if (job.modes) {
         argc--;

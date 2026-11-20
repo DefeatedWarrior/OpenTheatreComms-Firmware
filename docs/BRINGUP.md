@@ -156,6 +156,7 @@ You should hear yourself in the headset twice over: at once (sidetone, inside th
 | `set fec 0` / `1`, `set depth 1` / `2` | Loss recovery off or on; playout buffer one or two frames |
 | `set headset auto` / `xlr` / `jack` | Which headset: by jack sense, or forced |
 | `set defaults` | Every setting back to its default |
+| `timing 60 all` | Runs the radio's frame clock for 60 s against a simulated base while Opus and flash writes load the other core; reports how late each radio event was. No radio is used. Live audio may stutter meanwhile |
 
 Settings are kept through power-off (in NVS) and come back at the next start; `set loss` and `set loop` are test
 aids and are not kept.
@@ -169,6 +170,8 @@ What I need back (paste the output):
    `set band 8000` (no loss recovery at complexity 1) sounds noticeably better than the default 6000.
 4. Whether sidetone is in both ears on the 3.5 mm headset, and loud enough on the XLR one.
 5. Whether plugging and unplugging the 3.5 mm headset switches headsets by itself (the log says when it does).
+6. The start-up line `flash chip id ……`, from each beltpack. It decides whether flash auto-suspend can be turned on
+   (DECISIONS, "Flash writes and the radio").
 
 ## Base station
 

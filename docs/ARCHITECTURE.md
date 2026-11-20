@@ -99,7 +99,8 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
 
 ## Beltpack firmware (`beltpack/`)
 
-- **Core 0:** radio only, driven by a hardware timer (not yet written).
+- **Core 0:** radio only (priority 23, static stack), driven by the frame clock below. The radio driver itself is
+  milestone 2.
 - **Core 1:** the audio task (priority 20, static 48 kB stack; Opus needs about 25 kB) and the control loop
   (`app_main`: side button, jack sense, later keys, dials, display, battery).
 - **Memory:** nothing is allocated once running. Opus states are static (15.3 kB encoder, 18.4 kB decoder), tasks and
@@ -114,6 +115,38 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
 - **Now (milestone 1):** mic to Opus to playout buffer to Opus to earpiece, back to back, with a console
   (`stats`, `watch`, `show`, `set`) to change settings and read CPU time per frame, stack use and levels, and `bench`
   to time Opus on the chip itself (runs without any of the beltpack's chips, so on a bare ESP32-S3 board too).
+
+### Frame clock (measured on an ESP32-S3, November 2026)
+
+`common/src/sync.c` locks the pack to the base's beacons. Each beacon's sync-word interrupt is stamped on the pack's
+own microsecond clock. From those stamps a second-order loop keeps two values: where a frame started, and how long
+the base's frame is in local microseconds. The start is kept to 1/65536 µs, because rounding it to whole
+microseconds put a 19 ppm bias on the rate. Every event in later frames follows from those two values. When beacons
+are missing the pack coasts and widens its windows by the remaining drift allowance. After 25 missed beacons
+(half a second) it drops the lock. A beacon more than 300 µs from where it was predicted retakes the lock. The host
+tests run it against simulated crystals, jitter and loss.
+
+On the ESP32-S3, `components/otc_esp` provides a 1 MHz hardware timer whose interrupt is in internal RAM. The radio
+task sleeps until 30 µs before each event, then spins on the timer for the rest. The `timing` console command runs
+this against a simulated base: a crystal offset in ppm and beacon loss are given, and a load can run on core 1.
+A beacon counts as heard only if the receiver opened in time, and the radio task skips any transmission it reaches
+later than its guard, so a stall shows up as lost frames, never as a packet in another pack's slot. LOLIN S3 Pro,
+60 s runs, base +25 ppm, 5 % of beacons lost:
+
+| Load on core 1 | Worst wake-up | Events past the guard | Skipped or missed | Uplink against the base |
+|---|---|---|---|---|
+| None | 1 µs | 0 | 0 | within 3 µs |
+| Opus encode and decode, continuously | 7 to 15 µs | 0 | 0 | within 3 µs |
+| NVS write every 100 ms (600 writes) | 33 ms | 47 | 18 uplinks, 8 beacons, 10 downlinks | within 3 µs |
+| Same, with flash auto-suspend | 37 µs (6 µs for uplinks) | 1 | 0 | within 3 µs |
+| Opus and NVS writes, with auto-suspend | 358 µs | 10 | 2 uplinks, 2 beacons, 4 downlinks | within 3 µs |
+
+The lock was never lost. **Flash writes are the one thing that can hold up the radio.** Without auto-suspend, ESP-IDF
+turns the flash cache off while it erases or writes, and no task can run for up to 35 ms. Interrupt handlers in
+internal RAM keep running. With auto-suspend the chip pauses the erase whenever code needs the flash. ESP-IDF only
+allows that on flash chips it knows: on any other chip, start-up fails. So it stays off until the beltpack module's
+flash chip is checked (DECISIONS, "Flash writes and the radio"). Settings are the only writes, and only when someone
+changes one, so without auto-suspend a settings change can cost one or two frames.
 
 ## Base station firmware (`base/`)
 

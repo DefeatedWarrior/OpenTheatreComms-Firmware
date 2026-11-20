@@ -177,6 +177,20 @@ addresses, and the netlist confirms them.
   The server encodes at complexity 5, 8 kHz audio, loss recovery on: a PC can afford it, and the packs decode any
   Opus stream whatever settings made it.
 
+- **2026-11-20. Pack frame clock:** a second-order loop on beacon timestamps (phase gain 1/4, rate gain 1/32). Its
+  default sync offset is 37 µs: a 16-bit preamble and 32-bit sync word at 1.3 Mb/s. Interrupt latency is added in
+  milestone 2. The loop coasts for 25 frames before dropping the lock, and retakes it from any beacon more than
+  300 µs out. The radio task runs on core 0 at priority 23 on a 1 MHz hardware timer. **It skips any transmission it
+  reaches later than its guard** rather than sending into the next pack's slot.
+- **2026-11-20. Flash writes and the radio.** Measured (`ARCHITECTURE.md`, "Frame clock"): an NVS write stops every
+  task for up to 35 ms unless flash auto-suspend is on. With it on, the worst case was 37 µs. Auto-suspend is **off
+  for now**: ESP-IDF refuses to start on a flash chip not on its list, and Espressif does not fix the flash vendor
+  of the WROOM-1-N8R8. The pack logs its flash chip ID at start-up. If the first beltpacks' chip is on the list (GD
+  C84016 to C84018 and C84319, some Winbond, XMC and FM parts), turn it on in `beltpack/sdkconfig.defaults`. Each
+  new batch of modules then needs that line of the log checked. The LOLIN's GD C84018 is on the list. Either way,
+  settings are still saved the moment they change, not deferred to power-off: changes are rare, and the radio skips
+  rather than collides. The cost is that one change can lose a frame or two, and a gap in the audio loop.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
