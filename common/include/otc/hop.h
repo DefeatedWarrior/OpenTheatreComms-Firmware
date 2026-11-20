@@ -29,6 +29,14 @@ typedef struct {
 /* Centre frequency of a channel, or 0 if the channel is out of range. */
 uint32_t otc_band_freq_hz(const otc_band_t *band, uint8_t channel);
 
+/* A cell's hop seed, from what every beacon carries: a pack that hears one beacon can follow
+ * the cell from then on. Not a secret (anyone can listen to the hopping anyway). */
+uint32_t otc_hop_seed(uint16_t net_id, uint8_t cell_id);
+
+/* The longest a receiver parked on one channel can wait for that channel to come round:
+ * the last frame of one run to the first of the run after next, plus one frame. */
+#define OTC_HOP_SCAN_FRAMES(n) (2u * (uint32_t)(n) + 1u)
+
 /* Channel index (0..n-1) for a frame. Each run of n frames visits every channel once in a
  * shuffled order, the order changes from run to run, and the same channel is never used in
  * two frames running (for n >= 3). */

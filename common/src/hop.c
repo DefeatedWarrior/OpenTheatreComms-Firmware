@@ -21,6 +21,11 @@ static uint32_t mix32(uint32_t x)
     return x;
 }
 
+uint32_t otc_hop_seed(uint16_t net_id, uint8_t cell_id)
+{
+    return mix32(((uint32_t)net_id << 8 | cell_id) ^ 0x6f746321u); /* "otc!" */
+}
+
 /* The shuffled channel order for one run of n frames (a Fisher-Yates shuffle). */
 static void shuffle(uint8_t *perm, uint8_t n, uint32_t seed, uint32_t run)
 {

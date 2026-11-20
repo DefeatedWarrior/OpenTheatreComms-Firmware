@@ -191,6 +191,21 @@ addresses, and the netlist confirms them.
   settings are still saved the moment they change, not deferred to power-off: changes are rare, and the radio skips
   rather than collides. The cost is that one change can lose a frame or two, and a gap in the audio loop.
 
+- **2026-11-20. The link logic is shared C with no radio in it** (`common/pack_link.c`, `common/cell.c`). It hands the
+  radio task one step at a time (`radio_op.h`). So the same code runs on the boards, in the Mac tests over a
+  simulated air, and later in the PC simulator. The radio driver is left with no protocol decisions to make.
+- **2026-11-20. Hop seed from the network and cell IDs** (`otc_hop_seed`). Nothing defined it before. Deriving it
+  from beacon fields means one beacon is enough to follow a cell. Keying it with the network key would hide nothing,
+  since the hopping can be followed by listening.
+- **2026-11-20. Joining:** the join slot is open only while a slot is free. Answers are repeated in 4 beacons. Requests
+  back off at random, down to ⅛ per open frame. Pack IDs stick to permanent IDs while the base runs. A slot is freed
+  after 5 s of silence. A pack that comes back within that time resumes without joining. With 12 packs switched on
+  together, all were in after 1.4 s in simulation. The base does not yet keep pack IDs through its own restart: that
+  comes with the base's NVS, in milestone 6.
+- **2026-11-20. Antenna diversity as the brief says:** beacons alternate between A and B, and audio uses whichever has
+  been stronger recently, averaged over 8 beacons. With one antenna dead, half the beacons are missed, but the frame
+  clock coasts through that and no audio is lost.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

@@ -34,17 +34,20 @@ add_library(otc_common STATIC
     src/ctrl.c
     src/keys.c
     src/mac.c
-    src/sync.c)
+    src/sync.c
+    src/pack_link.c
+    src/cell.c)
 target_include_directories(otc_common PUBLIC include)
 target_compile_options(otc_common PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror)
 
 enable_testing()
-foreach(t protocol frame_hop ctrl keys sync)
+foreach(t protocol frame_hop ctrl keys sync link)
     add_executable(test_${t} test/test_${t}.c)
     target_link_libraries(test_${t} PRIVATE otc_common)
     target_compile_options(test_${t} PRIVATE -Wall -Wextra -Werror)
     add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+target_link_libraries(test_link PRIVATE m)
 
 # The protocol vectors shared with the Go server: this fails if testdata/vectors.txt is not
 # what the code produces (tools/update_vectors.sh rewrites it).

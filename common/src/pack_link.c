@@ -1,0 +1,324 @@
+#include "otc/pack_link.h"
+
+#include <string.h>
+
+#include "otc/hop.h"
+
+#define RSSI_FLOOR_DBM (-130) /* what a missed beacon counts as, for choosing an antenna */
+
+otc_pack_link_config_t otc_pack_link_default_config(void)
+{
+    return (otc_pack_link_config_t){
+        .n_channels = OTC_BAND_DEFAULT_COUNT,
+        .sync = otc_sync_default_config(),
+        .join_wait_frames = 8,
+    };
+}
+
+void otc_pack_link_init(otc_pack_link_t *l, const otc_pack_link_config_t *cfg,
+                        const otc_pack_link_hooks_t *hooks)
+{
+    memset(l, 0, sizeof *l);
+    l->cfg = *cfg;
+    l->hooks = *hooks;
+    otc_sync_init(&l->sync, &cfg->sync);
+    otc_ctrl_init(&l->ctrl);
+    l->state = OTC_LINK_SCAN;
+    l->ant_rssi_q4[0] = l->ant_rssi_q4[1] = RSSI_FLOOR_DBM * 16;
+}
+
+uint8_t otc_pack_link_loss(const otc_pack_link_t *l)
+{
+    uint32_t n = 0;
+    for (uint16_t h = l->down_history; h != 0u; h &= (uint16_t)(h - 1u)) {
+        n++;
+    }
+    return (uint8_t)(n > 15u ? 15u : n);
+}
+
+uint8_t otc_pack_link_antenna(const otc_pack_link_t *l)
+{
+    return l->ant_rssi_q4[0] >= l->ant_rssi_q4[1] ? 0u : 1u;
+}
+
+bool otc_pack_link_send_ctrl(otc_pack_link_t *l, uint8_t type, const uint8_t *payload, uint8_t len)
+{
+    return l->state == OTC_LINK_CONNECTED && otc_ctrl_send(&l->ctrl, type, payload, len);
+}
+
+static uint8_t channel_of(const otc_pack_link_t *l, uint32_t frame)
+{
+    return otc_hop_channel(l->hop_seed, frame, l->cfg.n_channels);
+}
+
+static void go_scan(otc_pack_link_t *l)
+{
+    l->state = OTC_LINK_SCAN;
+    l->phase = PL_PHASE_BEACON;
+    l->scan_until_us = 0;
+    l->scan_active = false;
+    otc_sync_unlock(&l->sync);
+    l->stats.scans++;
+    /* pack_id and slot are kept: after a short outage the base may still hold our slot. */
+}
+
+static void go_join(otc_pack_link_t *l)
+{
+    l->state = OTC_LINK_JOIN;
+    l->join_wait = 0;
+    l->join_tries = 0;
+}
+
+static void go_connected(otc_pack_link_t *l, uint8_t pack_id, uint8_t slot, bool fresh)
+{
+    l->state = OTC_LINK_CONNECTED;
+    l->pack_id = pack_id;
+    l->slot = slot;
+    l->down_history = 0;
+    if (fresh) {
+        /* A new join: the base starts its control numbers again too. On a resume the base kept
+         * its numbers, so we keep ours. */
+        otc_ctrl_init(&l->ctrl);
+    }
+}
+
+static void next_frame(otc_pack_link_t *l)
+{
+    l->frame++;
+    l->phase = PL_PHASE_BEACON;
+    l->beacon_heard = false;
+    if (l->join_wait > 0u) {
+        l->join_wait--;
+    }
+}
+
+/* Plan the frame being run. False if that is impossible (the lock or the layout changed). */
+static bool plan(otc_pack_link_t *l)
+{
+    uint8_t slot = l->state == OTC_LINK_CONNECTED ? l->slot : 0u;
+    l->plan_ok = otc_sync_plan(&l->sync, l->frame, slot, &l->plan);
+    return l->plan_ok;
+}
+
+/* A received packet: is it a beacon of our cell? Takes it if so. */
+static bool take_beacon(otc_pack_link_t *l, const otc_radio_result_t *res, uint8_t heard_on)
+{
+    otc_beacon_t b;
+    if (res->kind != OTC_RES_RX_OK || !otc_beacon_decode(&b, res->data, res->len) ||
+        b.version != OTC_PROTO_VERSION || b.net_id != l->cfg.net_id) {
+        return false;
+    }
+    if (l->state == OTC_LINK_SCAN) {
+        uint32_t seed = otc_hop_seed(b.net_id, b.cell_id);
+        if (otc_hop_channel(seed, b.frame, l->cfg.n_channels) != heard_on) {
+            return false; /* a different band or channel count: not one we can follow */
+        }
+        if (b.cell_id != l->cell_id) {
+            l->pack_id = OTC_PACK_ID_NONE; /* a different base: no slot to resume */
+        }
+        l->cell_id = b.cell_id;
+        l->hop_seed = seed;
+    } else if (b.cell_id != l->cell_id || channel_of(l, b.frame) != heard_on) {
+        return false; /* another cell that happens to be on this channel */
+    }
+    otc_sync_beacon(&l->sync, res->sync_us, b.frame, &b.layout);
+    l->frame = b.frame;
+    l->beacon = b; /* b.ctrl points into res->data: used before this call returns */
+    l->beacon_heard = true;
+    return true;
+}
+
+static bool join_answer(otc_pack_link_t *l, otc_join_ack_t *a)
+{
+    const otc_beacon_t *b = &l->beacon;
+    return l->nonce != 0u && b->has_ctrl && b->ctrl.type == OTC_CTRL_JOIN_ACK &&
+           otc_join_ack_verify(b->ctrl.data, b->ctrl.len, l->cfg.key, l->nonce) &&
+           otc_join_ack_decode(a, b->ctrl.data, b->ctrl.len) &&
+           memcmp(a->uid, l->cfg.uid, OTC_UID_BYTES) == 0 && a->slot < b->layout.n_slots &&
+           b->slot_pack[a->slot] == a->pack_id && a->pack_id != OTC_PACK_ID_NONE;
+}
+
+/* After this frame's beacon was heard: what else to do this frame. */
+static void after_beacon(otc_pack_link_t *l)
+{
+    const otc_beacon_t *b = &l->beacon;
+    if (l->state == OTC_LINK_JOIN) {
+        otc_join_ack_t a;
+        if (join_answer(l, &a)) {
+            l->stats.joins_accepted++;
+            l->nonce = 0;
+            go_connected(l, a.pack_id, a.slot, true);
+        } else if (l->pack_id != OTC_PACK_ID_NONE && l->slot < b->layout.n_slots &&
+                   b->slot_pack[l->slot] == l->pack_id) {
+            go_connected(l, l->pack_id, l->slot, false); /* the base kept our slot */
+        }
+    }
+    if (l->state == OTC_LINK_CONNECTED) {
+        if (l->slot >= b->layout.n_slots || b->slot_pack[l->slot] != l->pack_id) {
+            l->stats.slot_losses++;
+            l->pack_id = OTC_PACK_ID_NONE;
+            go_join(l);
+        } else if (plan(l)) {
+            l->phase = PL_PHASE_UP;
+            return;
+        }
+    }
+    if (l->state == OTC_LINK_JOIN && b->join_open && l->join_wait == 0u && plan(l)) {
+        /* Back off at random so two packs that collided do not collide again. */
+        uint8_t spread = (uint8_t)(1u << (l->join_tries < 3u ? l->join_tries : 3u));
+        if (l->hooks.random(l->hooks.ctx) % spread == 0u) {
+            l->phase = PL_PHASE_JOIN;
+            return;
+        }
+    }
+    next_frame(l);
+}
+
+void otc_pack_link_next(otc_pack_link_t *l, uint32_t now_us, otc_radio_op_t *op)
+{
+    memset(op, 0, sizeof *op);
+    if (l->state != OTC_LINK_SCAN && l->phase == PL_PHASE_BEACON && !plan(l)) {
+        go_scan(l);
+    }
+    if (l->state == OTC_LINK_SCAN) {
+        if (!l->scan_active) {
+            /* Park on this channel long enough for the cell's hopping to come round to it. */
+            l->scan_until_us = now_us + OTC_HOP_SCAN_FRAMES(l->cfg.n_channels) * OTC_FRAME_US;
+            l->scan_active = true;
+        }
+        *op = (otc_radio_op_t){.kind = OTC_OP_RX, .channel = l->scan_channel, .antenna = l->beacon_antenna,
+                               .at_us = now_us, .until_us = l->scan_until_us};
+        return;
+    }
+    uint8_t ch = channel_of(l, l->frame);
+    uint8_t ant = otc_pack_link_antenna(l);
+    switch (l->phase) {
+    case PL_PHASE_BEACON:
+        *op = (otc_radio_op_t){.kind = OTC_OP_RX, .channel = ch, .antenna = l->beacon_antenna,
+                               .at_us = l->plan.beacon_open_us, .until_us = l->plan.beacon_close_us};
+        return;
+    case PL_PHASE_JOIN: {
+        l->nonce = l->hooks.random(l->hooks.ctx) | 1u; /* never 0: 0 means "no request out" */
+        otc_join_req_t r = {.version = OTC_PROTO_VERSION, .net_id = l->cfg.net_id, .nonce = l->nonce};
+        memcpy(r.uid, l->cfg.uid, OTC_UID_BYTES);
+        size_t n = otc_join_req_encode(l->tx, sizeof l->tx, &r, l->cfg.key, l->frame);
+        *op = (otc_radio_op_t){.kind = OTC_OP_TX, .channel = ch, .antenna = ant, .at_us = l->plan.join_us,
+                               .data = l->tx, .len = (uint8_t)n};
+        return;
+    }
+    case PL_PHASE_UP: {
+        otc_uplink_t u;
+        memset(&u, 0, sizeof u);
+        l->hooks.fill_uplink(l->hooks.ctx, l->frame, &u);
+        u.pack_id = l->pack_id;
+        u.seq = (uint16_t)l->frame;
+        u.loss = otc_pack_link_loss(l);
+        u.rssi_step = l->down_rssi_step;
+        u.has_ctrl = otc_ctrl_on_tx(&l->ctrl, &u.ctrl_seq, &u.ctrl_ack, &u.ctrl);
+        size_t n = otc_uplink_encode(l->tx, sizeof l->tx, &u);
+        if (n == 0u) {
+            /* The application gave something out of range: send the header so the slot is
+             * kept and the keys are seen, without the audio. */
+            u.audio = NULL;
+            u.audio_len = 0;
+            u.battery_pct = u.battery_pct > 100u ? 100u : u.battery_pct;
+            n = otc_uplink_encode(l->tx, sizeof l->tx, &u);
+        }
+        *op = (otc_radio_op_t){.kind = OTC_OP_TX, .channel = ch, .antenna = ant, .at_us = l->plan.up_us,
+                               .data = l->tx, .len = (uint8_t)n};
+        return;
+    }
+    case PL_PHASE_DOWN:
+        *op = (otc_radio_op_t){.kind = OTC_OP_RX, .channel = ch, .antenna = ant,
+                               .at_us = l->plan.down_open_us, .until_us = l->plan.down_close_us};
+        return;
+    }
+}
+
+static void antenna_heard(otc_pack_link_t *l, uint8_t ant, bool heard, int16_t rssi_dbm)
+{
+    int32_t target = (heard ? rssi_dbm : RSSI_FLOOR_DBM) * 16;
+    l->ant_rssi_q4[ant] += (target - l->ant_rssi_q4[ant]) / 8;
+}
+
+static void downlink_result(otc_pack_link_t *l, const otc_radio_result_t *res)
+{
+    otc_downlink_t d;
+    bool ok = res->kind == OTC_RES_RX_OK && otc_downlink_decode(&d, res->data, res->len) &&
+              d.pack_id == l->pack_id && d.seq == (uint16_t)l->frame;
+    l->down_history = (uint16_t)((uint32_t)l->down_history << 1 | (ok ? 0u : 1u));
+    if (!ok) {
+        l->stats.downlinks_lost++;
+        l->hooks.on_downlink_lost(l->hooks.ctx, l->frame);
+        return;
+    }
+    l->stats.downlinks++;
+    l->down_rssi_step = otc_rssi_to_step(res->rssi_dbm);
+    if (otc_ctrl_on_rx(&l->ctrl, d.ctrl_seq, d.ctrl_ack, d.has_ctrl ? &d.ctrl : NULL)) {
+        l->hooks.on_ctrl(l->hooks.ctx, &d.ctrl);
+    }
+    l->hooks.on_downlink(l->hooks.ctx, l->frame, &d);
+}
+
+void otc_pack_link_done(otc_pack_link_t *l, const otc_radio_result_t *res)
+{
+    if (l->state == OTC_LINK_SCAN) {
+        if (take_beacon(l, res, l->scan_channel)) {
+            l->scan_active = false;
+            l->stats.beacons++;
+            go_join(l);
+            after_beacon(l);
+        } else if (res->kind != OTC_RES_RX_OK && res->kind != OTC_RES_RX_BAD) {
+            /* The time on this channel ran out: try the next one, on the other antenna. */
+            l->scan_active = false;
+            l->scan_channel = (uint8_t)((l->scan_channel + 1u) % l->cfg.n_channels);
+            l->beacon_antenna ^= 1u;
+        }
+        /* Otherwise something else was heard: keep listening here until the time runs out. */
+        return;
+    }
+    switch (l->phase) {
+    case PL_PHASE_BEACON: {
+        uint8_t ant = l->beacon_antenna;
+        bool heard = take_beacon(l, res, channel_of(l, l->frame));
+        antenna_heard(l, ant, heard, res->rssi_dbm);
+        l->beacon_antenna ^= 1u;
+        if (heard) {
+            l->stats.beacons++;
+            after_beacon(l);
+            return;
+        }
+        l->stats.beacons_missed++;
+        if (!otc_sync_missed(&l->sync)) {
+            go_scan(l);
+            return;
+        }
+        if (l->state == OTC_LINK_CONNECTED) {
+            l->phase = PL_PHASE_UP; /* carry on from the estimate: audio keeps flowing */
+        } else {
+            next_frame(l);
+        }
+        return;
+    }
+    case PL_PHASE_JOIN:
+        if (res->kind != OTC_RES_SKIPPED) {
+            l->stats.joins_sent++;
+            l->join_tries++;
+            l->join_wait = l->cfg.join_wait_frames;
+        }
+        next_frame(l);
+        return;
+    case PL_PHASE_UP:
+        if (res->kind == OTC_RES_SKIPPED) {
+            l->stats.uplinks_skipped++;
+        } else {
+            l->stats.uplinks++;
+        }
+        l->phase = PL_PHASE_DOWN;
+        return;
+    case PL_PHASE_DOWN:
+        downlink_result(l, res);
+        next_frame(l);
+        return;
+    }
+}

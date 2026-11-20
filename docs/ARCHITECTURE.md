@@ -23,6 +23,35 @@ has run on real hardware yet.
 - Audio is never resent. Control messages ride in the same packets and are repeated until acknowledged.
 - Details: `PROTOCOL.md`. Slot times are placeholders until milestone 2 measures the radio.
 
+### Link layer (`common/`, both ends)
+
+The protocol logic for both ends lives in `common/`. It never touches a radio:
+
+- `pack_link.c` is the pack's side: scan, join, connected, lost.
+- `cell.c` is the base's side: beacons, joins, the slot table, dropping silent packs, and control messages per slot.
+
+Each hands its radio task one step at a time (`radio_op.h`): "send these bytes at this moment on this channel" or
+"listen from here to here". The task does it and reports what happened. On the boards the task drives the LR2021 on
+the frame timer. On the Mac, `common/test/sim_air.h` stands in for the air. It gives every device its own drifting
+crystal and passes on a packet only if the receiver was listening on that channel when the sync word arrived. It
+also models collisions, loss on each antenna, and timestamp jitter. `test_link` runs a base and up to 13 packs
+through it:
+
+| Case | Result |
+|---|---|
+| Two packs, crystals +40 and −35 ppm, 10 s | Every uplink and downlink through, no beacon missed |
+| 12 packs switched on together | All joined after 1.4 s, despite 31 colliding join requests; a 13th sees the cell full |
+| 10 % and 25 % loss, 30 s | 90 % and 75 % of audio through, the link never dropped |
+| 20 control messages each way at 20 % loss | All arrived once, in order |
+| Base silent 2 s | Packs lose the lock, then go straight back to their slots |
+| Base silent 7 s, or one pack silent 6 s | Slots freed; the packs rejoin with their old pack IDs |
+| Antenna B dead | Every downlink still through, on antenna A |
+| A pack with the wrong network key | Never joins |
+| Base restart (empty slot table, new frame counter) | Packs see they have no slot and rejoin |
+
+The application talks to the link through hooks, called on the radio task: it fills in an uplink and receives a
+downlink. Those hooks are where the audio task's queues attach.
+
 ## Audio path
 
 16 kHz mono, 20 ms frames, Opus at 24 kb/s, never more than 64 bytes a frame (the radio slot), with a low-rate copy of
@@ -150,7 +179,7 @@ changes one, so without auto-suspend a settings change can cost one or two frame
 
 ## Base station firmware (`base/`)
 
-Not started. Planned: radio bridge with the frame clock locked to the network by PTP, standalone mixing on the ESP32-P4
+The cell logic (`common/src/cell.c`) is written and tested on the Mac; the ESP32-P4 project is not started. Planned: radio bridge with the frame clock locked to the network by PTP, standalone mixing on the ESP32-P4
 when no server is present, the operator's beltpack as a local station over USB, and the web setup page.
 
 ## Mixer server (`server/`)
@@ -168,7 +197,7 @@ for walk tests.
 
 | Folder | What | State |
 |---|---|---|
-| `common/` | Packet formats, frame timing, hopping, control retries, talk-key logic, join authentication | Tested on the Mac |
+| `common/` | Packet formats, frame timing, hopping, control retries, talk-key logic, join authentication, the pack's frame clock, and the link logic for both ends (pack and cell) with a simulated air | Tested on the Mac |
 | `components/otc_drivers/` | Chip drivers: expander, LED driver, gauge, accelerometer, OLED, codec chip | Tested on the Mac |
 | `components/otc_audio/` | Opus wrapper, playout buffer, drift buffer, mixer | Tested on the Mac; Opus timed on an ESP32-S3 |
 | `components/otc_settings/` | Stored settings: table, checks, load and save through a store | Tested on the Mac and on an ESP32-S3 |

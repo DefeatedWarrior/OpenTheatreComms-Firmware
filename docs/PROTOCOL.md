@@ -31,6 +31,31 @@ The channel for a frame is `otc_hop_channel(seed, frame counter, channel count)`
 channel once in a shuffled order, the order changes every run, and no channel is used twice running. Cells with different
 seeds collide on about one frame in *n*.
 
+The seed is `otc_hop_seed(network ID, cell ID)`. Both IDs are in every beacon, so one beacon is enough for a pack to
+follow the cell. The seed is not secret: anyone can follow the hopping by listening anyway.
+
+## Finding and joining a cell
+
+1. **Scan.** The pack parks on one channel for 2*n* + 1 frames, which is long enough for the cell's hopping to come
+   round to it, then moves to the next channel and the other antenna. It takes a beacon only if:
+   - the version and network ID match;
+   - the hop sequence for that beacon's frame counter really lands on the channel it was heard on.
+2. **Join.** Locked to the beacons, the pack sends a join request in the join slot of a frame whose beacon says the
+   slot is open. The base opens the join slot only while it has a free slot. If no answer comes within 8 frames, the
+   pack asks again. Each new request goes out at random, with a chance of 1, ½, ¼ and then ⅛ per open frame, so two
+   packs whose requests collided are unlikely to collide again.
+3. **Answer.** The base gives the pack its pack ID and a slot. A pack that has joined before gets the same pack ID,
+   remembered by its permanent ID while the base runs. The answer goes out in the next 4 beacons, and the slot table
+   in the same beacons already lists the pack. The pack accepts it only if the tag matches its latest request.
+4. **Connected.** The pack sends an uplink every frame and listens for its downlink. When a beacon is missed it
+   carries on from its frame clock, so audio keeps flowing. It listens for beacons on antennas A and B in turn, and
+   sends and receives audio on whichever has been stronger recently.
+
+**Keeping a slot.** The base frees a slot after 250 missed uplinks in a row (5 s). A pack that loses the beacon lock
+(25 missed beacons, half a second) scans again. If the base still lists it in its old slot when it finds the cell,
+it goes straight back to sending, keeping its control-message numbers. A pack whose slot no longer lists it joins
+again.
+
 Default channel plan: 7 channels, 918.0 to 927.0 MHz, 1.5 MHz apart (`hop.h`). This is a radio band setting: it changes
 only with Will's say-so.
 
