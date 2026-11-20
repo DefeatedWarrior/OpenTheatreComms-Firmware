@@ -50,7 +50,7 @@ through it:
 | Base restart (empty slot table, new frame counter) | Packs see they have no slot and rejoin |
 
 The application talks to the link through hooks, called on the radio task: it fills in an uplink and receives a
-downlink. Those hooks are where the audio task's queues attach.
+downlink. On the beltpack those hooks copy to and from the audio task's queues (see "Radio task" below).
 
 ## Audio path
 
@@ -128,8 +128,8 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
 
 ## Beltpack firmware (`beltpack/`)
 
-- **Core 0:** radio only (priority 23, static stack), driven by the frame clock below. The radio driver itself is
-  milestone 2.
+- **Core 0:** the radio task only (priority 23, static stack), driven by the frame clock below
+  (`beltpack/main/radio.c`, see "Radio task").
 - **Core 1:** the audio task (priority 20, static 48 kB stack; Opus needs about 25 kB) and the control loop
   (`app_main`: side button, jack sense, later keys, dials, display, battery).
 - **Memory:** nothing is allocated once running. Opus states are static (15.3 kB encoder, 18.4 kB decoder), tasks and
@@ -141,9 +141,10 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
   to its default; a broken store means defaults, not a pack that will not start. Written only when someone changes a
   setting, from the console task, never from audio or radio.
 - **Faults:** a chip that does not answer is logged and worked around; it never stops audio or the console.
-- **Now (milestone 1):** mic to Opus to playout buffer to Opus to earpiece, back to back, with a console
-  (`stats`, `watch`, `show`, `set`) to change settings and read CPU time per frame, stack use and levels, and `bench`
-  to time Opus on the chip itself (runs without any of the beltpack's chips, so on a bare ESP32-S3 board too).
+- **Now:** mic to Opus to the uplink, and the downlink to the playout buffer, Opus and the earpiece, with a console
+  (`stats`, `watch`, `show`, `set`, `radio`) to change settings and read CPU time per frame, stack use, levels and
+  the link's counters, and `bench` to time Opus on the chip itself. `set loop codec` joins the two halves back to
+  back instead, as in milestone 1.
 
 ### Frame clock (measured on an ESP32-S3, November 2026)
 
@@ -177,6 +178,43 @@ allows that on flash chips it knows: on any other chip, start-up fails. So it st
 flash chip is checked (DECISIONS, "Flash writes and the radio"). Settings are the only writes, and only when someone
 changes one, so without auto-suspend a settings change can cost one or two frames.
 
+### Radio task
+
+`beltpack/main/radio.c` carries out the link's operations (`radio_op.h`) on the LR2021, one at a time:
+
+1. **Ahead of time** (400 µs before the moment, or at once if that has passed): antenna switch, channel frequency,
+   packet format, and for a transmission the packet into the chip's FIFO. This is the slow part over SPI.
+2. **At the moment:** one short command, SetTx or SetRx, timed by the frame timer to allow for the chip's start-up
+   (60 µs for a transmission, including the 48 µs power ramp; 30 µs for the receiver).
+3. **Too late:** a transmission reached more than 30 µs late is skipped (the base listens from 40 µs early), and a
+   window reached after it closes is skipped too. Both count as lost frames, never as a packet in another slot.
+4. **Waiting:** the task sleeps until the chip's interrupt line (DIO6) rises or the deadline passes. The line's first
+   rising edge is stamped in an interrupt handler in internal RAM; that stamp, less the chip's delay, is the sync
+   word's time that the frame clock locks to. Then the task reads the flags, and for a packet waits for its end and
+   reads it out with its signal strength.
+
+The chip timings above are placeholders until two boards measure them (BRINGUP, milestone 2). A radio that does not
+answer is retried every 2 s, and after 20 failed commands in a row it is started again from reset. Neither stops
+audio, which runs on the other core.
+
+**To and from audio:** each 20 ms the audio task encodes the mic and puts the frame in a two-deep queue, dropping the
+oldest if the radio has not taken it. The radio's uplink hook takes the newest. Audio goes out only while a talk key
+is open; until the keys are wired in, `radio talk 1` holds key 1 open. The downlink hook puts each frame and its
+sequence number in a four-deep queue, and the audio task feeds them to the playout buffer, which recovers or conceals
+what is missing. The audio task is still paced by the codec chip's clock, not the base's. The two differ by tens of
+ppm, so about once every ten minutes a frame is dropped or concealed. Pacing audio from the frame clock through the
+drift buffers (`resync.h`) is the next step.
+
+**Testing without a second radio:** `radio sim [ppm] [loss]` swaps the LR2021 for a virtual base station
+(`common/vbase.c`): the real cell logic on its own drifting clock, with the air in between computed from when the
+task really sends and listens. The pack's side is the real task with its real timing. The virtual base echoes the
+pack's own audio, so with a headset the whole path through the link can be heard. On the Mac, `test_vbase` runs the
+same virtual base against the pack link: every downlink echoed at ±100 ppm with both clocks wrapping, 80 % at 10 %
+loss each way, and late transmissions skipped without losing the link.
+
+**Two beltpacks before the base exists:** `radio base` makes a beltpack run the cell logic on its own LR2021. Each
+pack then hears the first other pack talking (a pack alone hears itself). This is a test mix, not the mixer.
+
 ## Base station firmware (`base/`)
 
 The cell logic (`common/src/cell.c`) is written and tested on the Mac; the ESP32-P4 project is not started. Planned: radio bridge with the frame clock locked to the network by PTP, standalone mixing on the ESP32-P4
@@ -197,7 +235,7 @@ for walk tests.
 
 | Folder | What | State |
 |---|---|---|
-| `common/` | Packet formats, frame timing, hopping, control retries, talk-key logic, join authentication, the pack's frame clock, and the link logic for both ends (pack and cell) with a simulated air | Tested on the Mac |
+| `common/` | Packet formats, frame timing, hopping, control retries, talk-key logic, join authentication, the pack's frame clock, the link logic for both ends (pack and cell) with a simulated air, and a virtual base for testing a pack's radio task | Tested on the Mac |
 | `components/otc_drivers/` | Chip drivers: expander, LED driver, gauge, accelerometer, OLED, codec chip | Tested on the Mac |
 | `components/otc_audio/` | Opus wrapper, playout buffer, drift buffer, mixer | Tested on the Mac; Opus timed on an ESP32-S3 |
 | `components/otc_settings/` | Stored settings: table, checks, load and save through a store | Tested on the Mac and on an ESP32-S3 |
@@ -209,7 +247,7 @@ for walk tests.
 | `boot/pwr_hold/` | Bootloader hook that raises PWR_HOLD | Built |
 | `bringup/beltpack_test/`, `bringup/base_test/` | Board test apps | Built; `beltpack_test` runs on a bare ESP32-S3 |
 | `server/` | Go mixer server: so far the protocol, mixer and Opus packages | Tested against the C vectors, fuzzed |
-| `beltpack/` | Beltpack firmware, milestone 1 | Runs on a bare ESP32-S3 (console, settings, `bench`); audio needs a beltpack |
+| `beltpack/` | Beltpack firmware: audio, radio task, settings, console | Built. Milestone 1 parts run on a bare ESP32-S3; the radio task has not run on a chip yet (the virtual base is tested on the Mac) |
 | `tools/host_test.sh` | Builds and runs every Mac test | |
 
 ## Building and testing

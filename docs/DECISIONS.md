@@ -206,6 +206,22 @@ addresses, and the netlist confirms them.
   been stronger recently, averaged over 8 beacons. With one antenna dead, half the beacons are missed, but the frame
   clock coasts through that and no audio is lost.
 
+- **2026-11-20. The pack's radio task** splits each operation into a slow half done ahead of time and one command at
+  the moment, and waits on the chip's interrupt line rather than polling it. The chip's start-up times and interrupt
+  delay are placeholders until two boards measure them. A radio that is missing or misbehaving is retried and reset
+  without touching audio.
+- **2026-11-20. A development network until pairing exists:** every pack and test base uses network 1 with a fixed key
+  written in `radio.c`. It is not a secret and gives no protection. Pairing (milestone 6) replaces it with a key per
+  system.
+- **2026-11-20. The earpiece carries the radio by default** (`set loop radio`). With no base in range the pack plays
+  silence, plus sidetone. Milestone 1's Opus loopback is still there as `set loop codec`, a test aid that is not kept.
+- **2026-11-20. Audio still paced by the codec chip for now.** The radio takes one frame per base frame from a two-deep
+  queue. Against a base tens of ppm away, that drops or conceals a frame about every ten minutes. Pacing from the
+  frame clock with the drift buffers comes next; this way the link could be finished and tested first.
+- **2026-11-20. Test aids for the link without hardware:** a virtual base on the pack's own chip (`radio sim`), and a
+  beltpack acting as a base (`radio base`) for testing two packs over the air before the base firmware exists. The
+  virtual base is portable C in `common/`, so the Mac tests run it too.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

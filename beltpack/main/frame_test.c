@@ -1,7 +1,7 @@
 /*
  * `timing`: the pack's frame clock against a simulated base, on the real chip.
  *
- * No radio is needed. The "base" is arithmetic: its frames start every 20000 of its own
+ * The radio task is paused for the test. No radio is needed. The "base" is arithmetic: its frames start every 20000 of its own
  * microseconds, and its crystal runs `ppm` away from ours. The radio task (core 0, top
  * priority, as the real one will be) locks to its beacons with otc_sync and wakes for every
  * event a pack has in a frame: the beacon window, its uplink, its downlink window. A beacon
@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "bench.h"
+#include "radio.h"
 #include "esp_console.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -226,15 +227,24 @@ static int cmd_timing(int argc, char **argv)
     }
     static bool started;
     if (!started) {
-        ESP_ERROR_CHECK(otc_esp_ftimer_start());
+        esp_err_t e = otc_esp_ftimer_start();
+        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) { /* INVALID_STATE: the radio task started it */
+            printf("frame timer would not start (%s)\n", esp_err_to_name(e));
+            return 1;
+        }
         done = xSemaphoreCreateCountingStatic(2, 0, &done_storage);
         started = true;
+    }
+    if (!radio_pause(true)) {
+        printf("the radio task did not pause\n");
+        return 1;
     }
     printf("%lu s, base crystal %+ld ppm from ours, %lu %% of beacons lost, load: %s%s%s\n",
            (unsigned long)job.seconds, (long)job.ppm, (unsigned long)job.loss_pct, opus ? "Opus on core 1 " : "",
            flash ? "NVS writes every 100 ms" : "", !opus && !flash ? "none" : "");
     if (opus && !bench_load(true)) {
         printf("could not start the Opus load\n");
+        radio_pause(false);
         return 1;
     }
     TaskHandle_t ft = NULL;
@@ -255,6 +265,7 @@ static int cmd_timing(int argc, char **argv)
     if (opus) {
         bench_load(false);
     }
+    radio_pause(false);
     printf("How late the radio task woke, microseconds (0 = on time):\n");
     printf("  event          count     0    1  2-4  5-9 10-49 50-999 1000+  avg    max  over guard\n");
     print_late("beacon window", &job.open);

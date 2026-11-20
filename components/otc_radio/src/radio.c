@@ -192,7 +192,7 @@ int otc_radio_start(otc_radio_t *radio, void *context, const otc_radio_config_t 
     return OTC_RADIO_OK;
 }
 
-int otc_radio_send(otc_radio_t *radio, const uint8_t *data, uint16_t len)
+int otc_radio_prepare_send(otc_radio_t *radio, const uint8_t *data, uint16_t len)
 {
     if (data == NULL || len < OTC_RADIO_PAYLOAD_MIN || len > OTC_RADIO_PAYLOAD_MAX) {
         return OTC_RADIO_ERR_ARG;
@@ -206,13 +206,21 @@ int otc_radio_send(otc_radio_t *radio, const uint8_t *data, uint16_t len)
     if (err == OTC_RADIO_OK) {
         err = result(lr20xx_radio_fifo_write_tx(c, data, len));
     }
-    if (err == OTC_RADIO_OK) {
-        err = result(lr20xx_radio_common_set_tx(c, 0)); /* no transmit timeout */
-    }
     return err;
 }
 
-int otc_radio_listen(otc_radio_t *radio, uint32_t timeout_ms)
+int otc_radio_start_send(otc_radio_t *radio)
+{
+    return result(lr20xx_radio_common_set_tx(radio->context, 0)); /* no transmit timeout */
+}
+
+int otc_radio_send(otc_radio_t *radio, const uint8_t *data, uint16_t len)
+{
+    int err = otc_radio_prepare_send(radio, data, len);
+    return err == OTC_RADIO_OK ? otc_radio_start_send(radio) : err;
+}
+
+int otc_radio_prepare_listen(otc_radio_t *radio)
 {
     void *c = radio->context;
     const lr20xx_radio_flrc_pkt_params_t pkt = pkt_params(radio->cfg.max_payload);
@@ -220,10 +228,18 @@ int otc_radio_listen(otc_radio_t *radio, uint32_t timeout_ms)
     if (err == OTC_RADIO_OK) {
         err = result(lr20xx_radio_fifo_clear_rx(c));
     }
-    if (err == OTC_RADIO_OK) {
-        err = result(lr20xx_radio_common_set_rx(c, timeout_ms));
-    }
     return err;
+}
+
+int otc_radio_start_listen(otc_radio_t *radio, uint32_t timeout_ms)
+{
+    return result(lr20xx_radio_common_set_rx(radio->context, timeout_ms));
+}
+
+int otc_radio_listen(otc_radio_t *radio, uint32_t timeout_ms)
+{
+    int err = otc_radio_prepare_listen(radio);
+    return err == OTC_RADIO_OK ? otc_radio_start_listen(radio, timeout_ms) : err;
 }
 
 int otc_radio_irq(otc_radio_t *radio, uint32_t *flags)

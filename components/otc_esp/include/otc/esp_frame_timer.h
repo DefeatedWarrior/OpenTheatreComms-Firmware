@@ -13,6 +13,7 @@
 #ifndef OTC_ESP_FRAME_TIMER_H
 #define OTC_ESP_FRAME_TIMER_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -26,6 +27,14 @@ uint32_t otc_esp_ftimer_now(void);
 /* Block until local time `at_us`. Returns how late the task woke, in microseconds (0 when on
  * time; positive when the moment had already passed or the task was held up). */
 int32_t otc_esp_ftimer_wait_until(uint32_t at_us);
+
+/* Block until local time `until_us` or until *flag is true, whichever comes first, without
+ * spinning: for waiting on the radio's interrupt with a deadline. An interrupt handler sets
+ * the flag and then calls otc_esp_ftimer_wake_from_isr(). Returns the flag's value. */
+bool otc_esp_ftimer_wait_flag(uint32_t until_us, volatile const bool *flag);
+
+/* Wake the task blocked in otc_esp_ftimer_wait_flag(). In internal RAM; ISR only. */
+void otc_esp_ftimer_wake_from_isr(void);
 
 /* How long before the moment the task is woken, to spin the rest. */
 #define OTC_ESP_FTIMER_LEAD_US 30

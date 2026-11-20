@@ -1,11 +1,11 @@
 /*
  * OpenTheatreComms beltpack firmware (ESP32-S3).
  *
- * Milestone 1: the audio path on its own. Microphone -> Opus -> playout buffer -> Opus ->
- * earpiece, on either headset, with sidetone, and a console to change settings and read
- * the measurements (CPU time per frame, stack, levels). No radio yet.
+ * The audio path (microphone -> Opus -> radio, radio -> playout buffer -> Opus -> earpiece)
+ * on either headset, with sidetone; the radio link to a base (radio.c); and a console to
+ * change settings and read the measurements.
  *
- * Core 1 runs audio and this control loop. Core 0 is left free for the radio.
+ * Core 1 runs audio and this control loop. Core 0 runs the radio task.
  */
 #include <math.h>
 #include <stdio.h>
@@ -16,6 +16,7 @@
 #include "bench.h"
 #include "frame_test.h"
 #include "pack_settings.h"
+#include "radio.h"
 #include "driver/gpio.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -97,8 +98,9 @@ static void print_stats(const audio_stats_t *s)
            dbfs((double)s->mic_peak * (double)s->mic_peak), (unsigned long)s->bytes_per_frame,
            (unsigned long)s->dropped, (unsigned long)s->recovered, (unsigned long)s->concealed);
     printf("longest frame period %lu us (20000 expected) | I2S errors %lu | audio stack free %lu bytes | "
-           "jack sense %d mV\n",
-           (unsigned long)s->frame_us_max, (unsigned long)s->i2s_errors, (unsigned long)s->stack_free, jack_mv);
+           "jack sense %d mV | frames from the radio %lu\n",
+           (unsigned long)s->frame_us_max, (unsigned long)s->i2s_errors, (unsigned long)s->stack_free, jack_mv,
+           (unsigned long)s->from_radio);
 }
 
 static int cmd_stats(int argc, char **argv)
@@ -129,7 +131,7 @@ static int cmd_show(int argc, char **argv)
     (void)argc;
     (void)argv;
     static const char *const headsets[] = {"auto", "xlr", "jack"};
-    static const char *const loops[] = {"codec", "direct", "off"};
+    static const char *const loops[] = {"radio", "codec", "direct", "off"};
     const otc_settings_t *st = pack_settings();
     for (size_t i = 0; i < st->count; i++) {
         const otc_setting_def_t *d = &st->defs[i];
@@ -185,8 +187,10 @@ static int cmd_set(int argc, char **argv)
     }
     /* Test aids, never kept. */
     if (argc == 3 && strcmp(argv[1], "loop") == 0) {
-        int v = strcmp(argv[2], "codec") == 0 ? AUDIO_LOOP_CODEC
-                : strcmp(argv[2], "direct") == 0 ? AUDIO_LOOP_DIRECT : AUDIO_LOOP_OFF;
+        int v = strcmp(argv[2], "radio") == 0    ? AUDIO_LOOP_RADIO
+                : strcmp(argv[2], "codec") == 0  ? AUDIO_LOOP_CODEC
+                : strcmp(argv[2], "direct") == 0 ? AUDIO_LOOP_DIRECT
+                                                 : AUDIO_LOOP_OFF;
         return audio_set(AUDIO_SET_LOOP, v) ? 0 : 1;
     }
     if (argc == 3 && strcmp(argv[1], "loss") == 0) {
@@ -197,7 +201,7 @@ static int cmd_set(int argc, char **argv)
         printf("set <name> <value>   change a setting and keep it (names and values: show)\n"
                "set defaults         every setting back to its default\n"
                "set loss <0..90>     throw away this share of frames (test aid, not kept)\n"
-               "set loop codec|direct|off   what the earpiece carries (test aid, not kept)\n");
+               "set loop radio|codec|direct|off   what the earpiece carries (test aid, not kept)\n");
         return 1;
     }
     int32_t v;
@@ -255,6 +259,7 @@ static void start_console(void)
     }
     bench_register();
     frame_test_register();
+    radio_register();
     esp_console_register_help_command();
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
 }
@@ -364,14 +369,28 @@ void app_main(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "audio did not start (%s)", esp_err_to_name(err));
     }
+    /* The radio runs whether or not audio started: a pack with a faulty codec chip still
+     * keeps its slot and its keys still talk to the base. */
+    radio_start();
     jack_sense_init();
     start_console();
-    ESP_LOGI(TAG, "beltpack milestone 1: type 'help'. Side button: tap = flashlight, hold = off.");
+    ESP_LOGI(TAG, "beltpack: type 'help'. Side button: tap = flashlight, hold = off.");
 
     uint32_t tick = 0;
+    otc_link_state_t last_state = OTC_LINK_SCAN;
     for (;;) {
         uint32_t now = (uint32_t)(esp_log_timestamp());
         button_poll(now);
+        radio_status_t rs;
+        radio_get_status(&rs);
+        if (rs.state != last_state && rs.radio_ok) {
+            if (rs.state == OTC_LINK_CONNECTED) {
+                ESP_LOGI(TAG, "connected to cell %u as pack %u", rs.cell_id, rs.pack_id);
+            } else {
+                ESP_LOGI(TAG, "radio link: %s", rs.state == OTC_LINK_SCAN ? "looking for a base" : "joining");
+            }
+            last_state = rs.state;
+        }
         if (tick % 10 == 0) {
             jack_sense_poll();
         }

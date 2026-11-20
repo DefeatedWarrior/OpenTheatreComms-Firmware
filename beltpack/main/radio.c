@@ -1,0 +1,703 @@
+#include "radio.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "audio.h"
+#include "driver/gpio.h"
+#include "esp_attr.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_random.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "otc/board_beltpack.h"
+#include "otc/cell.h"
+#include "otc/esp_frame_timer.h"
+#include "otc/esp_radio_hal.h"
+#include "otc/hop.h"
+#include "otc/radio.h"
+#include "otc/vbase.h"
+
+#define TAG "radio"
+
+#define RADIO_PRIORITY 23 /* above audio (20) and everything else */
+#define RADIO_CORE 0
+#define RADIO_STACK_BYTES 6144
+
+/* --- Timing of the LR2021. Placeholders until milestone 2 measures them (docs/BRINGUP.md). --- */
+/* Start the slow half of an operation (frequency, packet, FIFO over SPI) this long ahead. */
+#define PREP_LEAD_US 400
+/* From SetTx to the first bit on air: the command, then the 48 us power ramp. */
+#define TX_START_US 60
+/* From SetRx to the receiver listening. */
+#define RX_START_US 30
+/* From the end of the sync word on air to our timestamp of the chip's interrupt. */
+#define SYNC_IRQ_US 10
+/* Later than this for a transmission and it would run into the next pack's slot: skip it.
+ * Below the base's 40 us receive guard. */
+#define TX_LATE_MAX_US 30
+/* Allowance past a packet's expected end for the chip to say it has finished. */
+#define DONE_MARGIN_US 300
+/* SPI clock for the radio. The bring-up app finds the fastest that works; 4 MHz is safe. */
+#define RADIO_SPI_HZ 4000000
+/* After this many failed commands in a row, start the radio again from reset. */
+#define RESTART_AFTER_ERRORS 20
+
+/* Until pairing exists, every pack and base uses this development network. Not a secret. */
+#define DEV_NET_ID 0x0001
+static const uint8_t DEV_KEY[OTC_KEY_BYTES] = {'O', 'T', 'C', ' ', 'd', 'e', 'v', ' ',
+                                               'n', 'e', 't', 'w', 'o', 'r', 'k', '1'};
+
+static StackType_t task_stack[RADIO_STACK_BYTES / sizeof(StackType_t)];
+static StaticTask_t task_tcb;
+
+typedef enum { CMD_BACKEND, CMD_TALK } radio_cmd_kind_t;
+typedef struct {
+    radio_cmd_kind_t kind;
+    int32_t a, b, c;
+} radio_cmd_t;
+static StaticQueue_t cmd_storage;
+static uint8_t cmd_buffer[4 * sizeof(radio_cmd_t)];
+static QueueHandle_t cmd_queue;
+
+static otc_pack_link_t plink;
+static radio_status_t status; /* the task's own copy; published under the lock */
+static radio_status_t published;
+static portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
+static const otc_band_t band = {
+    .first_hz = OTC_BAND_DEFAULT_FIRST_HZ, .step_hz = OTC_BAND_DEFAULT_STEP_HZ, .count = OTC_BAND_DEFAULT_COUNT};
+
+/* ================= The LR2021 ================= */
+
+static otc_lr20xx_hal_t hal;
+static otc_radio_t lr;
+static bool hal_ok, lr_ok;
+static uint32_t errors_in_a_row;
+static uint8_t rx_buf[OTC_PKT_MAX_BYTES + 8];
+
+/* DIO6: the chip's interrupt line, high while any enabled flag is pending. The first rising
+ * edge after the task arms it is timestamped here, in internal RAM. */
+static volatile bool irq_flag;
+static volatile uint32_t irq_at_us;
+
+static IRAM_ATTR void dio6_isr(void *arg)
+{
+    (void)arg;
+    if (!irq_flag) {
+        irq_at_us = otc_esp_ftimer_now();
+        irq_flag = true;
+    }
+    otc_esp_ftimer_wake_from_isr();
+}
+
+static void lr_error(int err)
+{
+    if (err != OTC_RADIO_OK) {
+        status.radio_errors++;
+        errors_in_a_row++;
+    } else {
+        errors_in_a_row = 0;
+    }
+}
+
+static bool lr_start(void)
+{
+    if (!hal_ok) {
+        const otc_lr20xx_hal_config_t pins = {
+            .host = SPI2_HOST,
+            .gpio_sck = BP_GPIO_LR_SCK,
+            .gpio_mosi = BP_GPIO_LR_MOSI,
+            .gpio_miso = BP_GPIO_LR_MISO,
+            .gpio_nss = BP_GPIO_LR_NSS,
+            .gpio_busy = BP_GPIO_LR_BUSY,
+            .gpio_nreset = BP_GPIO_LR_NRESET,
+            .spi_hz = RADIO_SPI_HZ,
+            .init_bus = true,
+        };
+        if (otc_lr20xx_hal_init(&hal, &pins) != ESP_OK) {
+            return false;
+        }
+        const gpio_config_t irq = {
+            .pin_bit_mask = BIT64(BP_GPIO_LR_DIO6), .mode = GPIO_MODE_INPUT, .intr_type = GPIO_INTR_POSEDGE};
+        gpio_config(&irq);
+        esp_err_t e = gpio_install_isr_service(ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_LEVEL3);
+        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) { /* INVALID_STATE: already installed */
+            return false;
+        }
+        gpio_isr_handler_add(BP_GPIO_LR_DIO6, dio6_isr, NULL);
+        hal_ok = true;
+    }
+    otc_radio_config_t cfg = otc_radio_default_config(); /* +10 dBm until Will says otherwise */
+    cfg.max_payload = OTC_PKT_MAX_BYTES;
+    lr_ok = otc_radio_start(&lr, &hal, &cfg, NULL) == OTC_RADIO_OK;
+    errors_in_a_row = 0;
+    return lr_ok;
+}
+
+static void lr_prepare(const otc_radio_op_t *op)
+{
+    gpio_set_level(BP_GPIO_ANT_SWITCH, op->antenna == 0); /* high = antenna A */
+    int err = otc_radio_set_frequency(&lr, otc_band_freq_hz(&band, op->channel));
+    if (err == OTC_RADIO_OK) {
+        err = op->kind == OTC_OP_TX ? otc_radio_prepare_send(&lr, op->data, op->len) : otc_radio_prepare_listen(&lr);
+    }
+    uint32_t flags;
+    if (err == OTC_RADIO_OK) {
+        err = otc_radio_irq(&lr, &flags); /* nothing stale left to raise the line */
+    }
+    irq_flag = false;
+    lr_error(err);
+}
+
+static void lr_go(const otc_radio_op_t *op)
+{
+    lr_error(op->kind == OTC_OP_TX ? otc_radio_start_send(&lr) : otc_radio_start_listen(&lr, 0));
+}
+
+/* Wait for the chip to finish what it started, reading its flags each time the line rises. */
+static uint32_t lr_wait_flags(uint32_t until_us, uint32_t want)
+{
+    uint32_t seen = 0;
+    for (int round = 0; round < 4; round++) {
+        if (!otc_esp_ftimer_wait_flag(until_us, &irq_flag)) {
+            break;
+        }
+        irq_flag = false; /* before reading, so a flag raised after the read raises it again */
+        uint32_t flags = 0;
+        lr_error(otc_radio_irq(&lr, &flags));
+        seen |= flags;
+        if (seen & want) {
+            break;
+        }
+    }
+    return seen;
+}
+
+static void lr_finish(const otc_radio_op_t *op, uint32_t started_us, otc_radio_result_t *res)
+{
+    if (op->kind == OTC_OP_TX) {
+        uint32_t flags =
+            lr_wait_flags(started_us + TX_START_US + otc_radio_airtime_us(op->len) + DONE_MARGIN_US, OTC_RADIO_IRQ_TX_DONE);
+        if (!(flags & OTC_RADIO_IRQ_TX_DONE)) {
+            status.irq_timeouts++;
+            lr_error(otc_radio_standby(&lr));
+        }
+        return; /* DONE either way: the link only needs to know whether it was attempted */
+    }
+    /* Listen until the window closes, or until the chip hears a sync word. */
+    if (!otc_esp_ftimer_wait_flag(op->until_us + SYNC_IRQ_US, &irq_flag)) {
+        lr_error(otc_radio_standby(&lr));
+        uint32_t flags;
+        lr_error(otc_radio_irq(&lr, &flags)); /* anything that came in just as it stopped is dropped */
+        irq_flag = false;
+        return;
+    }
+    uint32_t sync_us = irq_at_us - SYNC_IRQ_US;
+    const uint32_t end_mask =
+        OTC_RADIO_IRQ_RX_DONE | OTC_RADIO_IRQ_CRC_ERROR | OTC_RADIO_IRQ_LEN_ERROR | OTC_RADIO_IRQ_TIMEOUT;
+    /* The flag is set: lr_wait_flags reads the chip at once, then waits for the end. */
+    uint32_t flags = lr_wait_flags(sync_us + otc_radio_airtime_us(OTC_PKT_MAX_BYTES) + DONE_MARGIN_US, end_mask);
+    res->sync_us = sync_us;
+    if ((flags & OTC_RADIO_IRQ_RX_DONE) && !(flags & (OTC_RADIO_IRQ_CRC_ERROR | OTC_RADIO_IRQ_LEN_ERROR))) {
+        uint16_t len = 0;
+        otc_radio_rx_info_t info = {0};
+        int err = otc_radio_read(&lr, rx_buf, sizeof rx_buf, &len, &info);
+        lr_error(err);
+        res->rssi_dbm = info.rssi_dbm;
+        if (err == OTC_RADIO_OK && len <= OTC_PKT_MAX_BYTES) {
+            res->kind = OTC_RES_RX_OK;
+            res->data = rx_buf;
+            res->len = (uint8_t)len;
+        } else {
+            res->kind = OTC_RES_RX_BAD;
+        }
+        return;
+    }
+    res->kind = OTC_RES_RX_BAD;
+    if (!(flags & end_mask)) {
+        status.irq_timeouts++;
+        lr_error(otc_radio_standby(&lr));
+    }
+}
+
+/* ================= The virtual base station ================= */
+
+static otc_vbase_t vb;
+static struct {
+    otc_cell_t cell;
+    /* each slot's audio this frame, for the test mix */
+    uint16_t echo_seq[OTC_MAX_SLOTS];
+    uint8_t echo_len[OTC_MAX_SLOTS];
+    uint8_t echo[OTC_MAX_SLOTS][OTC_AUDIO_MAX_BYTES];
+} v;
+
+static void v_on_uplink(void *ctx, uint32_t frame, uint8_t slot, const otc_uplink_t *u, int16_t rssi)
+{
+    (void)ctx;
+    (void)slot;
+    (void)rssi;
+    status.v_uplinks++;
+    if (slot >= OTC_MAX_SLOTS) {
+        return;
+    }
+    v.echo_seq[slot] = (uint16_t)frame;
+    v.echo_len[slot] = u->audio != NULL ? u->audio_len : 0;
+    if (v.echo_len[slot] > 0) {
+        memcpy(v.echo[slot], u->audio, v.echo_len[slot]);
+    }
+}
+
+static void v_on_uplink_lost(void *ctx, uint32_t frame, uint8_t slot, uint8_t pack_id)
+{
+    (void)ctx;
+    (void)frame;
+    (void)slot;
+    (void)pack_id;
+    status.v_uplinks_lost++;
+}
+
+/* The test mix, not the real mixer: each pack hears the first other pack talking this frame;
+ * a pack talking with nobody else talking hears itself, so one pack alone can check the path. */
+static void v_fill_downlink(void *ctx, uint32_t frame, uint8_t slot, otc_downlink_t *d)
+{
+    (void)ctx;
+    int pick = -1;
+    for (int i = 0; i < OTC_MAX_SLOTS; i++) {
+        if (v.echo_seq[i] == (uint16_t)frame && v.echo_len[i] > 0 && (pick < 0 || pick == slot)) {
+            pick = i;
+        }
+    }
+    if (pick >= 0) {
+        d->audio = v.echo[pick];
+        d->audio_len = v.echo_len[pick];
+    }
+}
+
+static void v_on_join(void *ctx, uint8_t slot, uint8_t pack_id, const uint8_t uid[OTC_UID_BYTES])
+{
+    (void)ctx;
+    (void)slot;
+    (void)pack_id;
+    (void)uid;
+    status.v_joins++;
+}
+
+static void cell_start(uint32_t start_us)
+{
+    otc_cell_config_t cfg = otc_cell_default_config();
+    cfg.net_id = DEV_NET_ID;
+    cfg.cell_id = 1;
+    memcpy(cfg.key, DEV_KEY, sizeof cfg.key);
+    const otc_cell_hooks_t hooks = {.on_uplink = v_on_uplink,
+                                    .on_uplink_lost = v_on_uplink_lost,
+                                    .fill_downlink = v_fill_downlink,
+                                    .on_join = v_on_join};
+    otc_cell_init(&v.cell, &cfg, &hooks, start_us, esp_random() & 0xffffff);
+}
+
+static void v_start(int32_t ppm, uint32_t loss_pct)
+{
+    memset(&v, 0, sizeof v);
+    /* Its clock has nothing to do with ours. */
+    otc_vbase_init(&vb, &v.cell, otc_esp_ftimer_now(), esp_random(), ppm, loss_pct, esp_random());
+    cell_start(otc_vbase_base_time(&vb, otc_esp_ftimer_now()) + 20000);
+}
+
+static void v_go(const otc_radio_op_t *op)
+{
+    uint32_t now = otc_esp_ftimer_now();
+    if (op->kind == OTC_OP_TX) {
+        otc_vbase_sent(&vb, op, now + TX_START_US);
+    } else {
+        otc_vbase_opened(&vb, now + RX_START_US);
+    }
+}
+
+static void v_finish(const otc_radio_op_t *op, uint32_t started_us, otc_radio_result_t *res)
+{
+    if (op->kind == OTC_OP_TX) {
+        otc_esp_ftimer_wait_until(started_us + TX_START_US + otc_vbase_airtime_us(op->len));
+        return;
+    }
+    if (otc_vbase_hear(&vb, op, res)) {
+        /* as long as the packet takes on air */
+        otc_esp_ftimer_wait_until(res->sync_us - OTC_VBASE_SYNC_US + otc_vbase_airtime_us(res->len));
+    } else {
+        otc_esp_ftimer_wait_until(op->until_us);
+    }
+}
+
+/* ================= The task ================= */
+
+static radio_backend_t backend = RADIO_BACKEND_LR2021;
+
+static void hook_fill_uplink(void *ctx, uint32_t frame, otc_uplink_t *u)
+{
+    (void)ctx;
+    (void)frame;
+    static uint8_t audio[OTC_AUDIO_MAX_BYTES];
+    uint8_t len = 0;
+    bool have = audio_take_uplink(audio, &len); /* taken even when not talking: stays fresh */
+    u->key_mask = status.talk_mask;
+    if (have && status.talk_mask != 0) {
+        u->audio = audio;
+        u->audio_len = len;
+    }
+    /* Battery and charging: from the fuel gauge, once it has a driver (docs/DECISIONS.md). */
+}
+
+static void hook_on_downlink(void *ctx, uint32_t frame, const otc_downlink_t *d)
+{
+    (void)ctx;
+    (void)frame;
+    if (!audio_put_downlink(d->seq, d->audio, d->audio != NULL ? d->audio_len : 0)) {
+        status.down_queue_full++;
+    }
+}
+
+static void hook_on_downlink_lost(void *ctx, uint32_t frame)
+{
+    (void)ctx;
+    (void)frame; /* the playout buffer notices the gap and recovers or conceals it */
+}
+
+static void hook_on_ctrl(void *ctx, const otc_ctrl_block_t *b)
+{
+    (void)ctx;
+    status.ctrl_received++;
+    status.ctrl_last_type = b->type; /* key profiles and the rest arrive in milestone 4 */
+}
+
+static uint32_t hook_random(void *ctx)
+{
+    (void)ctx;
+    return esp_random();
+}
+
+static void link_start(void)
+{
+    otc_pack_link_config_t cfg = otc_pack_link_default_config();
+    cfg.net_id = DEV_NET_ID;
+    memcpy(cfg.key, DEV_KEY, sizeof cfg.key);
+    esp_efuse_mac_get_default(cfg.uid);
+    const otc_pack_link_hooks_t hooks = {.fill_uplink = hook_fill_uplink,
+                                         .on_downlink = hook_on_downlink,
+                                         .on_downlink_lost = hook_on_downlink_lost,
+                                         .on_ctrl = hook_on_ctrl,
+                                         .random = hook_random};
+    otc_pack_link_init(&plink, &cfg, &hooks);
+}
+
+/* One operation, on time. */
+static void run_op(const otc_radio_op_t *op, otc_radio_result_t *res)
+{
+    memset(res, 0, sizeof *res);
+    res->kind = OTC_RES_DONE;
+    bool real = backend != RADIO_BACKEND_VIRTUAL;
+    /* The slow half ahead of time. If the moment is already close, start it at once. */
+    if ((int32_t)(op->at_us - otc_esp_ftimer_now()) > PREP_LEAD_US) {
+        otc_esp_ftimer_wait_until(op->at_us - PREP_LEAD_US);
+    }
+    if (real) {
+        lr_prepare(op);
+    }
+    uint32_t lead = op->kind == OTC_OP_TX ? TX_START_US : RX_START_US;
+    int32_t late = otc_esp_ftimer_wait_until(op->at_us - lead);
+    uint32_t started = op->at_us - lead + (uint32_t)late;
+    bool scan = op->kind == OTC_OP_RX && (int32_t)(op->until_us - op->at_us) > 20000;
+    if (!scan && late > status.late_max_us) {
+        status.late_max_us = late;
+    }
+    if ((op->kind == OTC_OP_TX && late > TX_LATE_MAX_US) ||
+        (op->kind == OTC_OP_RX && (int32_t)(started + lead - op->until_us) >= 0)) {
+        status.late_over++;
+        res->kind = OTC_RES_SKIPPED;
+        if (real) {
+            lr_error(otc_radio_standby(&lr));
+        }
+        return;
+    }
+    if (real) {
+        lr_go(op);
+        lr_finish(op, started, res);
+    } else {
+        v_go(op);
+        v_finish(op, started, res);
+    }
+}
+
+static void publish(void)
+{
+    status.backend = backend;
+    status.radio_ok = backend == RADIO_BACKEND_VIRTUAL || (backend != RADIO_BACKEND_OFF && lr_ok);
+    status.state = plink.state;
+    status.pack_id = plink.pack_id;
+    status.slot = plink.slot;
+    status.cell_id = plink.cell_id;
+    status.antenna = otc_pack_link_antenna(&plink);
+    status.rssi_dbm[0] = (int16_t)(plink.ant_rssi_q4[0] / 16);
+    status.rssi_dbm[1] = (int16_t)(plink.ant_rssi_q4[1] / 16);
+    status.loss = otc_pack_link_loss(&plink);
+    status.link = plink.stats;
+    status.stack_free = (uint32_t)uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
+    taskENTER_CRITICAL(&status_lock);
+    published = status;
+    taskEXIT_CRITICAL(&status_lock);
+}
+
+/* Start the link (or, as a test base, the cell) afresh. */
+static void role_start(void)
+{
+    if (backend == RADIO_BACKEND_BASE) {
+        memset(&v, 0, sizeof v);
+        cell_start(otc_esp_ftimer_now() + 20000);
+    } else {
+        link_start();
+    }
+}
+
+static void handle(const radio_cmd_t *cmd)
+{
+    switch (cmd->kind) {
+    case CMD_TALK:
+        status.talk_mask = (uint8_t)(cmd->a & 0x0f);
+        break;
+    case CMD_BACKEND: {
+        uint8_t talk = status.talk_mask;
+        memset(&status, 0, sizeof status);
+        status.talk_mask = talk;
+        backend = (radio_backend_t)cmd->a;
+        if (lr_ok) {
+            otc_radio_standby(&lr);
+        }
+        role_start();
+        if (backend == RADIO_BACKEND_VIRTUAL) {
+            v_start(cmd->b, (uint32_t)cmd->c);
+        }
+        break;
+    }
+    }
+}
+
+static void radio_task(void *arg)
+{
+    (void)arg;
+    ESP_ERROR_CHECK(otc_esp_ftimer_start());
+    role_start();
+    bool told = false;
+    uint32_t ops = 0;
+    for (;;) {
+        radio_cmd_t cmd;
+        while (xQueueReceive(cmd_queue, &cmd, 0) == pdTRUE) {
+            handle(&cmd);
+        }
+        if (backend == RADIO_BACKEND_OFF) {
+            publish();
+            if (xQueueReceive(cmd_queue, &cmd, portMAX_DELAY) == pdTRUE) {
+                handle(&cmd);
+            }
+            continue;
+        }
+        bool uses_lr = backend == RADIO_BACKEND_LR2021 || backend == RADIO_BACKEND_BASE;
+        if (uses_lr && (!lr_ok || errors_in_a_row >= RESTART_AFTER_ERRORS)) {
+            if (lr_ok) {
+                status.radio_restarts++;
+            }
+            if (!lr_start()) {
+                if (!told) {
+                    ESP_LOGW(TAG, "LR2021 not answering; trying again every 2 s (or 'radio sim' for a virtual base)");
+                    told = true;
+                }
+                publish();
+                if (xQueueReceive(cmd_queue, &cmd, pdMS_TO_TICKS(2000)) == pdTRUE) {
+                    handle(&cmd);
+                }
+                continue;
+            }
+            ESP_LOGI(TAG, "LR2021 started");
+            told = false;
+            role_start();
+        }
+        otc_radio_op_t op;
+        otc_radio_result_t res;
+        if (backend == RADIO_BACKEND_BASE) {
+            otc_cell_next(&v.cell, &op);
+            run_op(&op, &res);
+            otc_cell_done(&v.cell, &res);
+            if (++ops % 16u == 0) {
+                publish();
+            }
+            continue;
+        }
+        otc_pack_link_next(&plink, otc_esp_ftimer_now(), &op);
+        run_op(&op, &res);
+        otc_pack_link_done(&plink, &res);
+        if (++ops % 16u == 0 || plink.state != status.state) {
+            publish();
+        }
+    }
+}
+
+/* ================= Interface ================= */
+
+void radio_start(void)
+{
+    cmd_queue = xQueueCreateStatic(4, sizeof(radio_cmd_t), cmd_buffer, &cmd_storage);
+    xTaskCreateStaticPinnedToCore(radio_task, "radio", RADIO_STACK_BYTES / sizeof(StackType_t), NULL,
+                                  RADIO_PRIORITY, task_stack, &task_tcb, RADIO_CORE);
+}
+
+void radio_get_status(radio_status_t *out)
+{
+    taskENTER_CRITICAL(&status_lock);
+    *out = published;
+    taskEXIT_CRITICAL(&status_lock);
+}
+
+/* The backend last chosen from the console, to go back to after a pause. */
+static radio_cmd_t chosen = {.kind = CMD_BACKEND, .a = RADIO_BACKEND_LR2021};
+
+static bool send_cmd(radio_cmd_kind_t kind, int32_t a, int32_t b, int32_t c)
+{
+    const radio_cmd_t cmd = {.kind = kind, .a = a, .b = b, .c = c};
+    if (kind == CMD_BACKEND && a != RADIO_BACKEND_OFF) {
+        chosen = cmd;
+    }
+    return cmd_queue != NULL && xQueueSend(cmd_queue, &cmd, pdMS_TO_TICKS(500)) == pdTRUE;
+}
+
+bool radio_pause(bool pause)
+{
+    if (!pause) {
+        return cmd_queue != NULL && xQueueSend(cmd_queue, &chosen, pdMS_TO_TICKS(500)) == pdTRUE;
+    }
+    const radio_cmd_t off = {.kind = CMD_BACKEND, .a = RADIO_BACKEND_OFF};
+    if (cmd_queue == NULL || xQueueSend(cmd_queue, &off, pdMS_TO_TICKS(500)) != pdTRUE) {
+        return cmd_queue == NULL; /* no radio task: nothing to pause */
+    }
+    for (int i = 0; i < 100; i++) { /* a scan in progress ends within 300 ms */
+        radio_status_t s;
+        radio_get_status(&s);
+        if (s.backend == RADIO_BACKEND_OFF) {
+            return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    return false;
+}
+
+void radio_set_talk(uint8_t mask)
+{
+    send_cmd(CMD_TALK, mask, 0, 0);
+}
+
+static const char *state_name(otc_link_state_t s)
+{
+    return s == OTC_LINK_SCAN ? "scanning" : s == OTC_LINK_JOIN ? "joining" : "connected";
+}
+
+static void print_status(void)
+{
+    radio_status_t s;
+    radio_get_status(&s);
+    const otc_pack_link_stats_t *l = &s.link;
+    if (s.backend == RADIO_BACKEND_OFF) {
+        printf("radio paused\n");
+        return;
+    }
+    if (s.backend == RADIO_BACKEND_BASE) {
+        printf("test base on the LR2021, %s | packs joined %lu | uplinks heard %lu, missed %lu | latest wake %ld us, "
+               "skipped %lu | radio errors %lu, restarts %lu, unfinished packets %lu\n",
+               s.radio_ok ? "running" : "LR2021 not answering", (unsigned long)s.v_joins,
+               (unsigned long)s.v_uplinks, (unsigned long)s.v_uplinks_lost, (long)s.late_max_us,
+               (unsigned long)s.late_over, (unsigned long)s.radio_errors, (unsigned long)s.radio_restarts,
+               (unsigned long)s.irq_timeouts);
+        return;
+    }
+    printf("%s, %s", s.backend == RADIO_BACKEND_VIRTUAL ? "virtual base" : "LR2021",
+           !s.radio_ok ? "not answering" : state_name(s.state));
+    if (s.state == OTC_LINK_CONNECTED) {
+        printf(" to cell %u as pack %u in slot %u", s.cell_id, s.pack_id, s.slot);
+    }
+    printf(" | talk keys %X\n", s.talk_mask);
+    printf("  antenna %c in use | beacon strength A %d dBm, B %d dBm | downlinks lost in last 16: %u\n",
+           s.antenna ? 'B' : 'A', s.rssi_dbm[0], s.rssi_dbm[1], s.loss);
+    printf("  beacons %lu (missed %lu) | uplinks %lu (skipped %lu) | downlinks %lu (lost %lu)\n",
+           (unsigned long)l->beacons, (unsigned long)l->beacons_missed, (unsigned long)l->uplinks,
+           (unsigned long)l->uplinks_skipped, (unsigned long)l->downlinks, (unsigned long)l->downlinks_lost);
+    printf("  joins sent %lu, accepted %lu | scans %lu | slot lost %lu | control messages %lu (last type 0x%02X)\n",
+           (unsigned long)l->joins_sent, (unsigned long)l->joins_accepted, (unsigned long)l->scans,
+           (unsigned long)l->slot_losses, (unsigned long)s.ctrl_received, s.ctrl_last_type);
+    printf("  latest wake %ld us | skipped for lateness %lu | radio errors %lu, restarts %lu, unfinished packets %lu "
+           "| earpiece queue full %lu | stack free %lu bytes\n",
+           (long)s.late_max_us, (unsigned long)s.late_over, (unsigned long)s.radio_errors,
+           (unsigned long)s.radio_restarts, (unsigned long)s.irq_timeouts, (unsigned long)s.down_queue_full,
+           (unsigned long)s.stack_free);
+    if (s.backend == RADIO_BACKEND_VIRTUAL) {
+        printf("  virtual base: heard %lu uplinks, missed %lu, joins %lu\n", (unsigned long)s.v_uplinks,
+               (unsigned long)s.v_uplinks_lost, (unsigned long)s.v_joins);
+    }
+}
+
+static int cmd_radio(int argc, char **argv)
+{
+    if (argc == 1) {
+        print_status();
+        return 0;
+    }
+    if (strcmp(argv[1], "sim") == 0) {
+        int ppm = argc > 2 ? atoi(argv[2]) : 25;
+        int loss = argc > 3 ? atoi(argv[3]) : 0;
+        if (ppm < -100 || ppm > 100 || loss < 0 || loss > 90) {
+            printf("radio sim [ppm -100..100] [loss %% 0..90]\n");
+            return 1;
+        }
+        printf("virtual base: its clock %+d ppm from ours, %d %% of packets lost each way\n", ppm, loss);
+        return send_cmd(CMD_BACKEND, RADIO_BACKEND_VIRTUAL, ppm, loss) ? 0 : 1;
+    }
+    if (strcmp(argv[1], "real") == 0) {
+        return send_cmd(CMD_BACKEND, RADIO_BACKEND_LR2021, 0, 0) ? 0 : 1;
+    }
+    if (strcmp(argv[1], "base") == 0) {
+        printf("this pack is now a test base on the LR2021 (network %u, cell 1): 'radio real' to go back\n",
+               DEV_NET_ID);
+        return send_cmd(CMD_BACKEND, RADIO_BACKEND_BASE, 0, 0) ? 0 : 1;
+    }
+    if (strcmp(argv[1], "talk") == 0 && argc == 3) {
+        long mask = strtol(argv[2], NULL, 16);
+        if (mask < 0 || mask > 15) {
+            printf("radio talk <0..F>: bit n = talk key n+1\n");
+            return 1;
+        }
+        radio_set_talk((uint8_t)mask);
+        return 0;
+    }
+    if (strcmp(argv[1], "watch") == 0) {
+        int seconds = argc > 2 ? atoi(argv[2]) : 10;
+        for (int i = 0; i < seconds && i < 3600; i++) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            print_status();
+        }
+        return 0;
+    }
+    printf("radio                   plink state and counters\n"
+           "radio watch [seconds]   the same every second\n"
+           "radio sim [ppm] [loss]  use a virtual base on this chip instead of the LR2021 (test aid)\n"
+           "radio real              back to the LR2021\n"
+           "radio base              act as a base for other packs, on the LR2021 (test aid until the base exists)\n"
+           "radio talk <0..F>       hold talk keys open (bit n = key n+1) until the keys are wired in\n");
+    return 1;
+}
+
+void radio_register(void)
+{
+    const esp_console_cmd_t cmd = {
+        .command = "radio",
+        .help = "Radio plink: radio [watch|sim [ppm] [loss]|real|talk <keys>]",
+        .func = cmd_radio,
+    };
+    ESP_ERROR_CHECK(esp_console_cmd_register(&cmd));
+}

@@ -77,8 +77,16 @@ int otc_radio_set_power(otc_radio_t *radio, int power_dbm);
 /* Start sending a packet. Returns at once; OTC_RADIO_IRQ_TX_DONE follows. */
 int otc_radio_send(otc_radio_t *radio, const uint8_t *data, uint16_t len);
 
-/* Start receiving. Ends with RX_DONE, or TIMEOUT after timeout_ms. */
+/* Start receiving. Ends with RX_DONE, or TIMEOUT after timeout_ms. timeout_ms 0: listen
+ * until one packet arrives (or otc_radio_standby() stops it). */
 int otc_radio_listen(otc_radio_t *radio, uint32_t timeout_ms);
+
+/* The same two operations in two halves, for exact timing: the slow half (packet format,
+ * FIFO, data over SPI) ahead of time, then one short command at the moment. */
+int otc_radio_prepare_send(otc_radio_t *radio, const uint8_t *data, uint16_t len);
+int otc_radio_start_send(otc_radio_t *radio);
+int otc_radio_prepare_listen(otc_radio_t *radio);
+int otc_radio_start_listen(otc_radio_t *radio, uint32_t timeout_ms);
 
 /* Read and clear the pending interrupt flags. */
 int otc_radio_irq(otc_radio_t *radio, uint32_t *flags);

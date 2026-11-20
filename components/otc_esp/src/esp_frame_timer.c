@@ -71,3 +71,38 @@ IRAM_ATTR int32_t otc_esp_ftimer_wait_until(uint32_t at_us)
         }
     }
 }
+
+IRAM_ATTR bool otc_esp_ftimer_wait_flag(uint32_t until_us, volatile const bool *flag)
+{
+    waiter = xTaskGetCurrentTaskHandle();
+    ulTaskNotifyTake(pdTRUE, 0); /* forget a stale wake-up */
+    while (!*flag) {
+        uint64_t now64 = 0;
+        gptimer_get_raw_count(timer, &now64);
+        int32_t ahead = (int32_t)(until_us - (uint32_t)now64);
+        if (ahead <= 0) {
+            break;
+        }
+        const gptimer_alarm_config_t alarm = {.alarm_count = now64 + (uint64_t)ahead};
+        gptimer_set_alarm_action(timer, &alarm);
+        if (*flag) {
+            break; /* set between the check above and the alarm: do not sleep */
+        }
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ahead / 1000 + 2));
+    }
+    gptimer_set_alarm_action(timer, NULL); /* an early wake leaves no alarm behind */
+    waiter = NULL;
+    return *flag;
+}
+
+IRAM_ATTR void otc_esp_ftimer_wake_from_isr(void)
+{
+    BaseType_t woken = pdFALSE;
+    TaskHandle_t w = waiter;
+    if (w != NULL) {
+        vTaskNotifyGiveFromISR(w, &woken);
+    }
+    if (woken == pdTRUE) {
+        portYIELD_FROM_ISR();
+    }
+}

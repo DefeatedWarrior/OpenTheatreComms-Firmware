@@ -2,8 +2,9 @@
  * Beltpack audio: the codec chip, I2S, and the audio task that turns microphone samples
  * into Opus frames and Opus frames into earpiece samples.
  *
- * Milestone 1: the two halves are joined back to back (mic -> Opus -> decode -> earpiece)
- * so the whole audio path can be heard and measured before there is a radio link.
+ * Normally the two halves meet the radio task (radio.h): each 20 ms Opus frame goes to the
+ * uplink, and the downlink's frames go through the playout buffer to the earpiece. For tests
+ * they can instead be joined back to back (mic -> Opus -> decode -> earpiece), or bypassed.
  */
 #ifndef BELTPACK_AUDIO_H
 #define BELTPACK_AUDIO_H
@@ -14,9 +15,10 @@
 #include "esp_err.h"
 #include "otc/drv/i2c.h"
 
-/* What the earpiece carries in milestone 1. */
+/* What the earpiece carries. */
 typedef enum {
-    AUDIO_LOOP_CODEC = 0, /* mic -> Opus encode -> playout buffer -> Opus decode -> earpiece */
+    AUDIO_LOOP_RADIO = 0, /* mic -> Opus -> uplink; downlink -> playout buffer -> earpiece */
+    AUDIO_LOOP_CODEC,     /* mic -> Opus encode -> playout buffer -> Opus decode -> earpiece */
     AUDIO_LOOP_DIRECT,    /* mic -> earpiece through the processor, no codec (for comparison) */
     AUDIO_LOOP_OFF,       /* silence (sidetone, which is inside the codec chip, still works) */
 } audio_loop_t;
@@ -54,10 +56,11 @@ typedef struct {
     uint64_t mic_square_sum;  /* for the RMS level */
     uint32_t stack_free;      /* least free stack the audio task has had, bytes */
     uint32_t bytes_per_frame; /* size of the last encoded frame */
+    uint32_t from_radio;      /* downlink frames handed over by the radio task */
 } audio_stats_t;
 
 /* Start the codec chip, I2S and the audio task, with these settings (loss and loop are
- * ignored: audio always starts on the codec loop with no frames thrown away). */
+ * ignored: audio always starts on the radio with no frames thrown away). */
 esp_err_t audio_start(const otc_i2c_t *bus, const audio_settings_t *initial);
 
 /* Ask the audio task to change a setting. Returns false if its queue is full. */
@@ -67,5 +70,15 @@ void audio_get_settings(audio_settings_t *out);
 
 /* Copy the counters; if `reset`, start them again from zero. */
 void audio_get_stats(audio_stats_t *out, bool reset);
+
+/* For the radio task. Neither blocks, and both work (doing nothing) if audio is not running. */
+
+/* The newest encoded microphone frame not yet sent: true and its bytes, or false if there is
+ * none. Frames the radio does not take in time are dropped, oldest first. */
+bool audio_take_uplink(uint8_t *data, uint8_t *len);
+
+/* A downlink frame for the earpiece (len 0: the base sent silence). False if the audio task's
+ * queue is full. */
+bool audio_put_downlink(uint16_t seq, const uint8_t *data, uint8_t len);
 
 #endif /* BELTPACK_AUDIO_H */

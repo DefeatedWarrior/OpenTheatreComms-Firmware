@@ -42,6 +42,19 @@ static uint8_t encoder[OTC_ENCODER_BYTES] __attribute__((aligned(8)));
 static uint8_t decoder[OTC_DECODER_BYTES] __attribute__((aligned(8)));
 static otc_jitter_t playout;
 
+/* To and from the radio task. */
+typedef struct {
+    uint16_t seq;
+    uint8_t len;
+    uint8_t data[OTC_CODEC_MAX_BYTES];
+} radio_frame_t;
+#define UP_FRAMES 2   /* the radio takes one per frame; more would only add delay */
+#define DOWN_FRAMES 4
+static StaticQueue_t up_storage, down_storage;
+static uint8_t up_buffer[UP_FRAMES * sizeof(radio_frame_t)];
+static uint8_t down_buffer[DOWN_FRAMES * sizeof(radio_frame_t)];
+static QueueHandle_t up_queue, down_queue;
+
 /* Set by audio_start from the stored settings (defaults: pack_settings.c). */
 static audio_settings_t settings;
 static audio_stats_t stats;
@@ -140,7 +153,7 @@ static void apply(const audio_cmd_t *cmd)
         otc_jitter_init(&playout, (uint8_t)settings.depth);
         break;
     case AUDIO_SET_LOOP:
-        if (v >= AUDIO_LOOP_CODEC && v <= AUDIO_LOOP_OFF) {
+        if (v >= AUDIO_LOOP_RADIO && v <= AUDIO_LOOP_OFF) {
             settings.loop = v;
             otc_jitter_init(&playout, (uint8_t)settings.depth);
         } else {
@@ -154,28 +167,11 @@ static void apply(const audio_cmd_t *cmd)
     }
 }
 
-/* One frame through the encoder, the playout buffer and the decoder, as the radio link
- * will later join them, with frames thrown away on purpose if the loss setting says so. */
-static void codec_loop(const int16_t *mic, int16_t *out, uint16_t seq, audio_stats_t *frame)
+static void decode_next(int16_t *out, audio_stats_t *frame)
 {
-    static uint32_t dice = 12345;
-    uint8_t packet[OTC_CODEC_MAX_BYTES];
-    int64_t t0 = esp_timer_get_time();
-    int len = otc_encode(encoder, mic, packet);
-    int64_t t1 = esp_timer_get_time();
-    frame->encode_us_total = (uint32_t)(t1 - t0);
-
-    dice = dice * 1664525u + 1013904223u;
-    if (len > 0 && (int)((dice >> 16) % 100u) >= settings.loss) {
-        otc_jitter_put(&playout, seq, packet, (uint8_t)len);
-    } else {
-        frame->dropped = 1;
-    }
-    frame->bytes_per_frame = len > 0 ? (uint32_t)len : 0;
-
     const uint8_t *data;
     uint8_t dlen;
-    int64_t t2 = esp_timer_get_time();
+    int64_t t0 = esp_timer_get_time();
     int err = 0;
     switch (otc_jitter_get(&playout, &data, &dlen)) {
     case OTC_JITTER_FRAME:
@@ -200,7 +196,54 @@ static void codec_loop(const int16_t *mic, int16_t *out, uint16_t seq, audio_sta
     if (err != 0) {
         memset(out, 0, N * sizeof out[0]);
     }
-    frame->decode_us_total = (uint32_t)(esp_timer_get_time() - t2);
+    frame->decode_us_total = (uint32_t)(esp_timer_get_time() - t0);
+}
+
+static int encode(const int16_t *mic, uint8_t *packet, audio_stats_t *frame)
+{
+    int64_t t0 = esp_timer_get_time();
+    int len = otc_encode(encoder, mic, packet);
+    frame->encode_us_total = (uint32_t)(esp_timer_get_time() - t0);
+    frame->bytes_per_frame = len > 0 ? (uint32_t)len : 0;
+    return len;
+}
+
+/* One frame through the encoder, the playout buffer and the decoder, with frames thrown
+ * away on purpose if the loss setting says so. */
+static void codec_loop(const int16_t *mic, int16_t *out, uint16_t seq, audio_stats_t *frame)
+{
+    static uint32_t dice = 12345;
+    uint8_t packet[OTC_CODEC_MAX_BYTES];
+    int len = encode(mic, packet, frame);
+    dice = dice * 1664525u + 1013904223u;
+    if (len > 0 && (int)((dice >> 16) % 100u) >= settings.loss) {
+        otc_jitter_put(&playout, seq, packet, (uint8_t)len);
+    } else {
+        frame->dropped = 1;
+    }
+    decode_next(out, frame);
+}
+
+/* One frame to and from the radio task. The audio clock still paces this loop: the radio
+ * takes one frame per base frame, and the two clocks slip by a frame every few minutes at
+ * most, which the queue (one way) and the playout buffer (the other) absorb. */
+static void radio_loop(const int16_t *mic, int16_t *out, audio_stats_t *frame)
+{
+    radio_frame_t f;
+    int len = encode(mic, f.data, frame);
+    if (len > 0) {
+        f.len = (uint8_t)len;
+        if (xQueueSend(up_queue, &f, 0) != pdTRUE) {
+            radio_frame_t stale;
+            xQueueReceive(up_queue, &stale, 0); /* drop the oldest: the newest is worth more */
+            xQueueSend(up_queue, &f, 0);
+        }
+    }
+    while (xQueueReceive(down_queue, &f, 0) == pdTRUE) {
+        otc_jitter_put(&playout, f.seq, f.len ? f.data : NULL, f.len);
+        frame->from_radio++;
+    }
+    decode_next(out, frame);
 }
 
 static void audio_task(void *arg)
@@ -215,8 +258,8 @@ static void audio_task(void *arg)
             apply(&cmd);
         }
 
-        /* Wait for 20 ms of microphone. This read is what paces the loop for now; once the
-         * radio is in, the base station's frame clock paces it instead. */
+        /* Wait for 20 ms of microphone. This read paces the loop. (Pacing it from the base's
+         * frame clock instead, with the drift buffers of resync.h, is still to come.) */
         size_t got = 0;
         audio_stats_t frame = {0};
         if (i2s_channel_read(i2s_rx, rx, sizeof rx, &got, 100) != ESP_OK || got != sizeof rx) {
@@ -240,6 +283,9 @@ static void audio_task(void *arg)
         }
 
         switch (settings.loop) {
+        case AUDIO_LOOP_RADIO:
+            radio_loop(mic, out, &frame);
+            break;
         case AUDIO_LOOP_CODEC:
             codec_loop(mic, out, seq++, &frame);
             break;
@@ -276,6 +322,7 @@ static void audio_task(void *arg)
         stats.dropped += frame.dropped;
         stats.recovered += frame.recovered;
         stats.concealed += frame.concealed;
+        stats.from_radio += frame.from_radio;
         stats.i2s_errors += frame.i2s_errors;
         if (peak > stats.mic_peak) {
             stats.mic_peak = peak;
@@ -293,7 +340,7 @@ esp_err_t audio_start(const otc_i2c_t *bus, const audio_settings_t *initial)
 {
     settings = *initial;
     settings.loss = 0;
-    settings.loop = AUDIO_LOOP_CODEC;
+    settings.loop = AUDIO_LOOP_RADIO;
     /* I2S first: it supplies the codec chip's master clock. */
     i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     chan.dma_frame_num = 160; /* 10 ms per block: a short queue keeps the delay down */
@@ -337,6 +384,8 @@ esp_err_t audio_start(const otc_i2c_t *bus, const audio_settings_t *initial)
     otc_jitter_init(&playout, (uint8_t)settings.depth);
 
     cmd_queue = xQueueCreateStatic(8, sizeof(audio_cmd_t), cmd_queue_buffer, &cmd_queue_storage);
+    up_queue = xQueueCreateStatic(UP_FRAMES, sizeof(radio_frame_t), up_buffer, &up_storage);
+    down_queue = xQueueCreateStatic(DOWN_FRAMES, sizeof(radio_frame_t), down_buffer, &down_storage);
     task = xTaskCreateStaticPinnedToCore(audio_task, "audio", AUDIO_STACK_BYTES / sizeof(StackType_t),
                                          NULL, AUDIO_PRIORITY, task_stack, &task_tcb, AUDIO_CORE);
     ESP_LOGI(TAG, "running: Opus %d b/s, complexity %d, encoder %u bytes, decoder %u bytes",
@@ -363,4 +412,27 @@ void audio_get_stats(audio_stats_t *out, bool reset)
         memset(&stats, 0, sizeof stats);
     }
     taskEXIT_CRITICAL(&stats_lock);
+}
+
+bool audio_take_uplink(uint8_t *data, uint8_t *len)
+{
+    radio_frame_t f;
+    if (up_queue == NULL || xQueueReceive(up_queue, &f, 0) != pdTRUE) {
+        return false;
+    }
+    memcpy(data, f.data, f.len);
+    *len = f.len;
+    return true;
+}
+
+bool audio_put_downlink(uint16_t seq, const uint8_t *data, uint8_t len)
+{
+    if (down_queue == NULL) {
+        return true; /* audio is not running: nothing to hand it to, and nothing to report */
+    }
+    radio_frame_t f = {.seq = seq, .len = len > OTC_CODEC_MAX_BYTES ? OTC_CODEC_MAX_BYTES : len};
+    if (f.len > 0) {
+        memcpy(f.data, data, f.len);
+    }
+    return xQueueSend(down_queue, &f, 0) == pdTRUE;
 }

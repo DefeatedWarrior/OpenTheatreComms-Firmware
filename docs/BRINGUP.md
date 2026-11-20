@@ -137,15 +137,20 @@ cd Firmware/beltpack
 idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 ```
 
-You should hear yourself in the headset twice over: at once (sidetone, inside the codec chip) and a moment later
-(through Opus). Type `help` for the commands. The ones that matter:
+With no base in range you hear only sidetone (your own voice at once, inside the codec chip): the earpiece now
+carries the radio. To hear yourself a moment later through Opus, as in milestone 1, use `set loop codec`; or
+`radio sim` then `radio talk 1` to go through the whole radio link to a virtual base and back. Type `help` for the
+commands. The ones that matter:
 
 | Command | What it does |
 |---|---|
 | `stats` | Measurements since the last `stats`: encode and decode time per frame, CPU share, mic level, stack left |
 | `watch 30` | The same, once a second for 30 s |
 | `show` | Every setting, what it allows, and which headset is in use |
-| `set loop direct` / `codec` / `off` | Bypass Opus (to compare), back to Opus, or silence (sidetone only) |
+| `set loop codec` / `direct` / `off` / `radio` | Opus loopback, Opus bypassed (to compare), silence (sidetone only), or back to the radio (the default) |
+| `radio` | The link: looking for a base, joining or connected, signal per antenna, counters, timing, radio health |
+| `radio sim [ppm] [loss]` | Use a virtual base on this chip instead of the LR2021 (default: its clock 25 ppm off, no loss). `radio real` goes back |
+| `radio talk 1` | Hold talk key 1 open, so the mic goes out (`radio talk 0` closes it) until the keys are wired in |
 | `set side 0` … `8` | Sidetone off, or -15 to +6 dB |
 | `set gain_xlr 40`, `set gain_jack 30`, `set vol -6` | Mic gain for each headset and earpiece volume, in dB |
 | `set cx 0` … `10` | Opus effort: lower is less CPU, higher is better sound (default 1; 2 and up do not fit) |
@@ -158,8 +163,8 @@ You should hear yourself in the headset twice over: at once (sidetone, inside th
 | `set defaults` | Every setting back to its default |
 | `timing 60 all` | Runs the radio's frame clock for 60 s against a simulated base while Opus and flash writes load the other core; reports how late each radio event was. No radio is used. Live audio may stutter meanwhile |
 
-Settings are kept through power-off (in NVS) and come back at the next start; `set loss` and `set loop` are test
-aids and are not kept.
+Settings are kept through power-off (in NVS) and come back at the next start; `set loss`, `set loop` and the
+`radio` commands are test aids and are not kept.
 
 What I need back (paste the output):
 
@@ -172,6 +177,28 @@ What I need back (paste the output):
 5. Whether plugging and unplugging the 3.5 mm headset switches headsets by itself (the log says when it does).
 6. The start-up line `flash chip id ……`, from each beltpack. It decides whether flash auto-suspend can be turned on
    (DECISIONS, "Flash writes and the radio").
+7. `radio sim`, `radio talk 1`, then after a minute `radio` and `stats`: whether you hear yourself through the link,
+   and the counters.
+
+## Milestone 2 on two beltpacks: the radio link
+
+Both beltpacks run the normal firmware. Until the base station firmware exists, one of them acts as the base:
+
+1. On the first, type `radio base`.
+2. On the second, nothing: within a second or two its log says `connected to cell 1 as pack 1`. Type `radio talk 1`
+   and talk: the first beltpack is not listening (it has no mic path as a base), but the second hears itself through
+   the base.
+3. A third beltpack, if you have one, joins too. With `radio talk 1` on two packs, each hears the other.
+
+What I need back:
+
+1. `radio` on the pack after a minute, a metre apart: beacons missed, uplinks skipped, downlinks lost, "latest wake",
+   "unfinished packets" and radio errors should all be at or near 0. Send the whole output from both boards.
+2. The same with the packs 10 m apart through a wall, and with one antenna unplugged on the pack.
+3. Whether the audio through the link sounds the same as `set loop codec`.
+
+The chip's timings in `radio.c` (start-up for sending and receiving, interrupt delay) are guesses until then. If
+uplinks are being missed at a metre, the next step is to measure them with a scope on DIO6 of both boards.
 
 ## Base station
 
