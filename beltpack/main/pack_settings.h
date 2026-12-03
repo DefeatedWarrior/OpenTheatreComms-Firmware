@@ -15,6 +15,8 @@ typedef enum {
     PS_HEADSET, /* 0 = by jack sense, 1 = XLR, 2 = 3.5 mm */
     PS_GAIN_XLR,
     PS_GAIN_JACK,
+    PS_BOOST_XLR,
+    PS_BOOST_JACK,
     PS_VOLUME,
     PS_SIDETONE,
     PS_BITRATE,

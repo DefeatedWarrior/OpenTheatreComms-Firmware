@@ -265,12 +265,27 @@ addresses, and the netlist confirms them.
     no downlink lost and every played frame from the radio. The virtual base sends nothing on air, so 2.6 Mb/s on a
     real link is still to be tried with two packs (BRINGUP.md, "Milestone 2 on two beltpacks").
 
-- **2026-12-03. 3.5 mm mic gain default 8 dB** (was 30). At 30 and 20 dB the digital path sounded crunchy to Will in
-  every loop (no Opus, Opus, radio) while the codec chip's analogue sidetone was clean: speech overloaded the chip's ADC
-  (peaks at full scale), which the analogue path never passes through. At 8 dB speech averaged -29.8 dBFS and peaked
-  at -8.9 dBFS, no samples at full scale, no corrupt samples, and Will heard it clean. `stats` now counts samples at
-  full scale and impossible sample-to-sample jumps, to tell clipping from a digital fault. A stored `gain_jack`
-  overrides the default. A soft limiter before the encoder would let the gain go back up; not done yet.
+- **2026-12-03. Crunchy mic audio on the first beltpack: chip gain 0 dB, 8 dB digital boost, a look-ahead limiter.**
+  Will heard every digital path crunchy (no Opus, Opus, radio) while the codec chip's analogue sidetone was clean.
+  Found by listening tests with Will, one change at a time:
+  1. **Converter clipping.** At 30 and 20 dB chip gain speech peaked at full scale. At 8 dB nothing clipped and Will
+     heard it clean. `stats` now counts samples at full scale and impossible sample-to-sample jumps (corrupt samples),
+     to tell clipping from a digital fault.
+  2. **My first limiter clipped.** It cut the gain at the very sample of each peak, so as a syllable grew every new
+     peak was pinned to the ceiling: flat-topped waves. A steady-tone test missed it. The limiter now looks ahead
+     2 ms and eases the gain down before a peak. On a syllable test (`test_limiter`) distortion went from 0.53 % to
+     0.01 %, and the test fails anything over 0.1 %.
+  3. **Too much boost.** With 20 dB of digital boost the quiet tail of each word, mostly mic noise and room echo
+     (noise floor -65.6 dBFS at 0 dB chip gain), came out gritty. With 8 dB, the total gain Will had heard clean,
+     he called it "so much better".
+  Defaults: `gain_jack` 0, `boost_jack` 8; the XLR boost stays 0 until an XLR headset is heard. A stored value
+  overrides a default. Loudness is the listener's volume; the mic gain only trades headroom against noise.
+- **2026-12-03. The codec chip is the I2S clock master**, its PLL fed 10 MHz from the ESP32's LED-PWM timer
+  (80 MHz / 8). The ESP32-S3 has no audio PLL: its I2S made 4.096 MHz as 160 MHz / 39.0625, a jittery clock that the
+  chip's converters ran from, and the datasheet warns that audio quality suffers without clean, common clocks.
+  This was tried while chasing the crunch and turned out not to be its cause, but it is the cleaner design and runs
+  as well (20 ms frames to 3 µs, no I2S errors, radio loop clean), so it stays. The bring-up app keeps the old
+  clocking (`otc_nau88c22_configure` alone is still slave mode).
 
 ## 4. Waiting on Will
 

@@ -13,7 +13,11 @@ static const int32_t BANDS[] = {4000, 6000, 8000};
 static const otc_setting_def_t DEFS[PS_COUNT] = {
     [PS_HEADSET] = {"headset", 0, 2, PS_HEADSET_AUTO, NULL, 0, "0 = by jack sense, 1 = XLR, 2 = 3.5 mm"},
     [PS_GAIN_XLR] = {"gain_xlr", -12, 55, 44, NULL, 0, "XLR headset mic gain, dB (dynamic mic)"},
-    [PS_GAIN_JACK] = {"gain_jack", -12, 55, 8, NULL, 0, "3.5 mm headset mic gain, dB (electret mic; 20 clipped the ADC)"},
+    [PS_GAIN_JACK] = {"gain_jack", -12, 55, 0, NULL, 0, "3.5 mm headset mic gain at the converter, dB (20 clipped it)"},
+    /* Gain at the converter stays low enough that a shout never clips it; the boost adds the
+     * level back after it, with a limiter (docs/DECISIONS.md). XLR: not yet heard. */
+    [PS_BOOST_XLR] = {"boost_xlr", 0, 24, 0, NULL, 0, "XLR mic digital boost before the limiter, dB"},
+    [PS_BOOST_JACK] = {"boost_jack", 0, 24, 8, NULL, 0, "3.5 mm mic digital boost before the limiter, dB (20 made word tails gritty)"},
     [PS_VOLUME] = {"vol", -57, 6, -10, NULL, 0, "earpiece volume, dB"},
     [PS_SIDETONE] = {"side", 0, 8, 4, NULL, 0, "sidetone: 0 = off, 1..8 = -15..+6 dB"},
     [PS_BITRATE] = {"rate", 6000, 25600, 24000, NULL, 0, "Opus bit rate, b/s (below 24000 narrows the band)"},
@@ -61,6 +65,7 @@ void pack_settings_to_audio(audio_settings_t *out, bool jack_in_use)
     *out = (audio_settings_t){
         .headset = h == PS_HEADSET_JACK || (h == PS_HEADSET_AUTO && jack_in_use),
         .mic_gain = {values[PS_GAIN_XLR], values[PS_GAIN_JACK]},
+        .boost = {values[PS_BOOST_XLR], values[PS_BOOST_JACK]},
         .volume = values[PS_VOLUME],
         .sidetone = values[PS_SIDETONE],
         .bitrate = values[PS_BITRATE],
@@ -80,6 +85,8 @@ int pack_setting_audio_id(pack_setting_t which)
         [PS_HEADSET] = -1,
         [PS_GAIN_XLR] = AUDIO_SET_GAIN_XLR,
         [PS_GAIN_JACK] = AUDIO_SET_GAIN_JACK,
+        [PS_BOOST_XLR] = AUDIO_SET_BOOST_XLR,
+        [PS_BOOST_JACK] = AUDIO_SET_BOOST_JACK,
         [PS_VOLUME] = AUDIO_SET_VOLUME,
         [PS_SIDETONE] = AUDIO_SET_SIDETONE,
         [PS_BITRATE] = AUDIO_SET_BITRATE,

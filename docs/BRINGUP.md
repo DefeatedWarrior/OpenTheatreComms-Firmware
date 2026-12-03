@@ -152,7 +152,7 @@ commands. The ones that matter:
 | `radio sim [ppm] [loss]` | Use a virtual base on this chip instead of the LR2021 (default: its clock 25 ppm off, no loss). `radio real` goes back |
 | `radio talk 1` | Hold talk key 1 open, so the mic goes out (`radio talk 0` closes it) until the keys are wired in |
 | `set side 0` … `8` | Sidetone off, or -15 to +6 dB |
-| `set gain_xlr 40`, `set gain_jack 8`, `set vol -6` | Mic gain for each headset and earpiece volume, in dB |
+| `set gain_xlr 40`, `set gain_jack 0`, `set boost_jack 8`, `set vol -6` | Mic gain for each headset and earpiece volume, in dB |
 | `set cx 0` … `10` | Opus effort: lower is less CPU, higher is better sound (default 1; 2 and up do not fit) |
 | `set band 6000` / `8000` | Highest audio frequency sent; loss recovery only works at 6000 with complexity 1 |
 | `set vbr 1` / `0` | Variable bit rate (default, cheaper) or constant |

@@ -63,13 +63,20 @@ the previous frame in each packet for loss recovery. The packs send audio up to 
 ```
 Talker's pack                     Base / server                     Listener's pack
 mic -> codec chip -> I2S          radio -> decode each talker       radio -> playout buffer
-    -> drift buffer               -> personal mix per listener          -> decode / recover / conceal
+    -> boost and limiter          -> personal mix per listener          -> decode / recover / conceal
+    -> drift buffer
     -> Opus encode                   (own voice left out)               -> drift buffer -> I2S
     -> radio uplink slot          -> Opus encode -> downlink slot       -> codec chip -> earpiece
 sidetone: mic -> earpiece inside the codec chip, no digital delay
 ```
 
 - **Sidetone** is the codec chip's analogue bypass, so it has no delay and does not depend on the processor.
+- **Mic level:** the chip's gain stays low (3.5 mm: 0 dB) so a shout never clips its converter, which nothing later
+  can repair. A digital boost after it (3.5 mm: 8 dB) sets the level, and a 2 ms look-ahead limiter (`limiter.h`)
+  keeps every peak at -3 dBFS or under by easing the gain down, never by flattening the wave.
+- **Clocks:** the codec chip is the I2S clock master. The ESP32 sends it 10 MHz (80 MHz divided by 8 exactly) and
+  its PLL makes the 4.096 MHz converter clock. The ESP32-S3 has no audio PLL, so it could only make that clock by
+  a fractional division, which jitters.
 - **Loss:** a missing frame is rebuilt from the next packet if the playout buffer holds two frames, otherwise concealed.
   After 200 ms of nothing the stream is treated as stopped and goes silent.
 - **Drift:** the pack's audio clock and the base's frame clock differ by tens of parts per million. A small buffer on

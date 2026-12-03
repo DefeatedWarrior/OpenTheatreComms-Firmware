@@ -28,6 +28,8 @@ typedef enum {
     AUDIO_SET_HEADSET,    /* 0 = XLR, 1 = 3.5 mm */
     AUDIO_SET_GAIN_XLR,   /* mic gain for the XLR headset, dB, -12..55 */
     AUDIO_SET_GAIN_JACK,  /* mic gain for the 3.5 mm headset, dB, -12..55 */
+    AUDIO_SET_BOOST_XLR,  /* digital boost after the converter, before the limiter, dB, 0..24 */
+    AUDIO_SET_BOOST_JACK,
     AUDIO_SET_VOLUME,     /* dB, -57..6 */
     AUDIO_SET_SIDETONE,   /* 0 = off, 1..8 */
     AUDIO_SET_BITRATE,    /* bits per second */
@@ -41,7 +43,7 @@ typedef enum {
 } audio_setting_t;
 
 typedef struct {
-    int headset, mic_gain[2], volume, sidetone, bitrate, complexity, fec, vbr, band, loss, depth, loop;
+    int headset, mic_gain[2], boost[2], volume, sidetone, bitrate, complexity, fec, vbr, band, loss, depth, loop;
 } audio_settings_t;
 
 typedef struct {
@@ -56,6 +58,7 @@ typedef struct {
     uint64_t mic_square_sum;  /* for the RMS level */
     uint32_t mic_full;        /* samples at or near full scale (clipping) */
     uint32_t mic_jumps;       /* sample-to-sample steps too big for real sound (corrupt samples) */
+    uint32_t mic_limited;     /* samples the limiter turned down by more than 1 dB */
     uint32_t stack_free;      /* least free stack the audio task has had, bytes */
     uint32_t bytes_per_frame; /* size of the last encoded frame */
     uint32_t from_radio;      /* downlink frames handed over by the radio task */

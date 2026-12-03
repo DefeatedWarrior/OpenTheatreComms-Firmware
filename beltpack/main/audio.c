@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "driver/i2s_std.h"
+#include "driver/ledc.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -13,6 +14,7 @@
 #include "otc/codec.h"
 #include "otc/drv/nau88c22.h"
 #include "otc/jitter.h"
+#include "otc/limiter.h"
 
 #define TAG "audio"
 #define N OTC_CODEC_FRAME_SAMPLES
@@ -77,8 +79,12 @@ static otc_codec_config_t codec_config(void)
 /* Point the codec chip at one headset, with that headset's gain, and the common volume and
  * sidetone. The mic bias stays on whichever is selected: it only reaches the 3.5 mm jack,
  * and jack sense needs it. */
+/* Boost and peak limiter on the mic, after the converter (limiter.h). */
+static otc_limiter_t limiter;
+
 static void apply_headset(void)
 {
+    otc_limiter_set_boost(&limiter, settings.boost[settings.headset ? 1 : 0]);
     otc_headset_t h = settings.headset ? OTC_HEADSET_JACK : OTC_HEADSET_XLR;
     int err = otc_nau88c22_select_headset(&codec, h);
     err |= otc_nau88c22_set_micbias(&codec, true);
@@ -108,6 +114,15 @@ static void apply(const audio_cmd_t *cmd)
         }
         if (err == OTC_OK) {
             settings.mic_gain[which] = v;
+        }
+        break;
+    }
+    case AUDIO_SET_BOOST_XLR:
+    case AUDIO_SET_BOOST_JACK: {
+        int which = cmd->what == AUDIO_SET_BOOST_JACK ? 1 : 0;
+        settings.boost[which] = v < 0 ? 0 : v > OTC_LIMITER_BOOST_MAX_DB ? OTC_LIMITER_BOOST_MAX_DB : v;
+        if (which == settings.headset) {
+            otc_limiter_set_boost(&limiter, settings.boost[which]);
         }
         break;
     }
@@ -287,6 +302,10 @@ static void audio_task(void *arg)
             frame.mic_jumps += step > 16384 || step < -16384;
             prev = s;
         }
+        /* The counts above are of the converter's own samples; the boost comes after. */
+        uint32_t limited_before = limiter.limited;
+        otc_limiter_run(&limiter, mic, N);
+        frame.mic_limited = limiter.limited - limited_before;
 
         switch (settings.loop) {
         case AUDIO_LOOP_RADIO:
@@ -336,6 +355,7 @@ static void audio_task(void *arg)
         stats.mic_square_sum += square_sum;
         stats.mic_full += frame.mic_full;
         stats.mic_jumps += frame.mic_jumps;
+        stats.mic_limited += frame.mic_limited;
         stats.stack_free = stack_free;
         if (frame.bytes_per_frame) {
             stats.bytes_per_frame = frame.bytes_per_frame;
@@ -344,31 +364,38 @@ static void audio_task(void *arg)
     }
 }
 
+/* The codec chip's reference clock: 10 MHz, the 80 MHz bus clock divided by 8 exactly.
+ * The chip's PLL makes its 4.096 MHz converter clock from it and drives the I2S clocks
+ * itself (otc_nau88c22_clock_master). The ESP32-S3's I2S can only make 4.096 MHz by a
+ * fractional division, whose jitter made every digital path sound crunchy while the
+ * chip's analogue sidetone stayed clean (docs/DECISIONS.md). */
+#define MCLK_HZ 10000000u
+
+static esp_err_t start_mclk(void)
+{
+    const ledc_timer_config_t timer = {.speed_mode = LEDC_LOW_SPEED_MODE,
+                                       .duty_resolution = LEDC_TIMER_1_BIT,
+                                       .timer_num = LEDC_TIMER_3,
+                                       .freq_hz = MCLK_HZ,
+                                       .clk_cfg = LEDC_USE_APB_CLK};
+    ESP_RETURN_ON_ERROR(ledc_timer_config(&timer), TAG, "MCLK timer");
+    const ledc_channel_config_t ch = {.gpio_num = BP_GPIO_I2S_MCLK,
+                                      .speed_mode = LEDC_LOW_SPEED_MODE,
+                                      .channel = LEDC_CHANNEL_7,
+                                      .timer_sel = LEDC_TIMER_3,
+                                      .duty = 1, /* half of the 2-step period: a square wave */
+                                      .hpoint = 0};
+    return ledc_channel_config(&ch);
+}
+
 esp_err_t audio_start(const otc_i2c_t *bus, const audio_settings_t *initial)
 {
     settings = *initial;
+    otc_limiter_init(&limiter, OTC_CODEC_SAMPLE_RATE, settings.boost[settings.headset ? 1 : 0]);
     settings.loss = 0;
     settings.loop = AUDIO_LOOP_RADIO;
-    /* I2S first: it supplies the codec chip's master clock. */
-    i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-    chan.dma_frame_num = 160; /* 10 ms per block: a short queue keeps the delay down */
-    chan.dma_desc_num = 4;
-    chan.auto_clear = true;
-    i2s_std_config_t std = {
-        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(OTC_CODEC_SAMPLE_RATE),
-        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
-        .gpio_cfg = {.mclk = BP_GPIO_I2S_MCLK,
-                     .bclk = BP_GPIO_I2S_BCLK,
-                     .ws = BP_GPIO_I2S_FS,
-                     .dout = BP_GPIO_I2S_DOUT,
-                     .din = BP_GPIO_I2S_DIN},
-    };
-    std.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
-    ESP_RETURN_ON_ERROR(i2s_new_channel(&chan, &i2s_tx, &i2s_rx), TAG, "I2S channel");
-    ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(i2s_tx, &std), TAG, "I2S transmit");
-    ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(i2s_rx, &std), TAG, "I2S receive");
-    ESP_RETURN_ON_ERROR(i2s_channel_enable(i2s_tx), TAG, "I2S transmit enable");
-    ESP_RETURN_ON_ERROR(i2s_channel_enable(i2s_rx), TAG, "I2S receive enable");
+    /* The reference clock first: the codec chip runs from it. */
+    ESP_RETURN_ON_ERROR(start_mclk(), TAG, "MCLK");
 
     int err = otc_nau88c22_init(&codec, bus);
     if (err != OTC_OK) {
@@ -377,10 +404,33 @@ esp_err_t audio_start(const otc_i2c_t *bus, const audio_settings_t *initial)
         return ESP_ERR_NOT_FOUND;
     }
     vTaskDelay(pdMS_TO_TICKS(OTC_NAU88C22_STARTUP_WAIT_MS));
-    if (otc_nau88c22_configure(&codec) != OTC_OK) {
+    if (otc_nau88c22_configure(&codec) != OTC_OK ||
+        otc_nau88c22_clock_master(&codec, MCLK_HZ, OTC_CODEC_SAMPLE_RATE) != OTC_OK) {
         ESP_LOGE(TAG, "codec chip stopped answering during set-up");
         return ESP_FAIL;
     }
+
+    /* The chip now drives BCLK and FS: the I2S follows them. */
+    i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_SLAVE);
+    chan.dma_frame_num = 160; /* 10 ms per block: a short queue keeps the delay down */
+    chan.dma_desc_num = 4;
+    chan.auto_clear = true;
+    i2s_std_config_t std = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(OTC_CODEC_SAMPLE_RATE),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {.mclk = I2S_GPIO_UNUSED,
+                     .bclk = BP_GPIO_I2S_BCLK,
+                     .ws = BP_GPIO_I2S_FS,
+                     .dout = BP_GPIO_I2S_DOUT,
+                     .din = BP_GPIO_I2S_DIN},
+    };
+    /* A slave samples BCLK with its own clock, which must be at least 8 times faster. */
+    std.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_512;
+    ESP_RETURN_ON_ERROR(i2s_new_channel(&chan, &i2s_tx, &i2s_rx), TAG, "I2S channel");
+    ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(i2s_tx, &std), TAG, "I2S transmit");
+    ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(i2s_rx, &std), TAG, "I2S receive");
+    ESP_RETURN_ON_ERROR(i2s_channel_enable(i2s_tx), TAG, "I2S transmit enable");
+    ESP_RETURN_ON_ERROR(i2s_channel_enable(i2s_rx), TAG, "I2S receive enable");
     apply_headset();
 
     otc_codec_config_t cfg = codec_config();
