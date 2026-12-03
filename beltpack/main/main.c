@@ -277,6 +277,7 @@ static void start_console(void)
     bench_register();
     frame_test_register();
     radio_register();
+    ui_register();
     esp_console_register_help_command();
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
 }

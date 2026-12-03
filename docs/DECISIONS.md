@@ -236,8 +236,8 @@ addresses, and the netlist confirms them.
   - **Jack sense:** about 2990 mV unplugged, 1840 to 2010 mV with a headset: threshold 2500 mV.
   - **Radio time on air** (the LR20xx driver's formula, printed by the test, not timed on air): 224 µs for 16 bytes,
     650 µs for 68, 880 µs for 96. Longer than the estimate the slot plan and the simulations used (a 96-byte packet does not fit a 700 µs slot): the slot plan has to be redone from these.
-  Open: the accelerometer does not answer (reflow or replace the LIS3DH); the charger reports idle with a cell fitted
-  and USB in; the XLR mic loop was 22 dB short of speech level (no XLR headset was plugged in).
+  Open: the accelerometer does not answer (reflow or replace the LIS3DH); the charger reported idle with a cell fitted
+  and USB in (solved below); the XLR mic loop was 22 dB short of speech level (no XLR headset was plugged in).
 - **2026-12-03. Beltpack firmware on the first beltpack.** Flash chip ID **204017** (XMC, 8 MB): whether ESP-IDF allows
   auto-suspend on it is still to check. The LR2021 starts and scans with no radio errors. Against the virtual base the
   pack locked at once and missed no beacons in 750 frames, but **every join request was skipped, 234 µs late**: the
@@ -310,6 +310,11 @@ addresses, and the netlist confirms them.
   TALKERS (0x15) are new (`docs/PROTOCOL.md`). Talkers go as a control message, not in the downlink header, because
   they change only when someone starts or stops and the header has no room to spare at 72 bytes. The virtual base
   sends TALKERS by itself and the others from the console (`radio say`).
+
+- **2026-12-03. The charger did not charge: R5 was not fitted.** The first beltpack's cell is on J11, which has no
+  thermistor, so the TP4056's temperature input floated and it held off charging (cell run down to 3564 mV, gauge 1.8 %).
+  Will bridged R5: it charges (`battery` shows "charging", the cell rose to 3726 mV at once). Any pack with its cell on
+  J11 needs R5; one on the spring pins with the pack's NTC must not have it.
 
 ## 4. Waiting on Will
 

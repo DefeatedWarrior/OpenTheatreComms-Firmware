@@ -9,11 +9,13 @@
 #include "ui_task.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/gpio.h"
 #include "driver/pulse_cnt.h"
 #include "esp_app_desc.h"
+#include "esp_console.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -49,6 +51,10 @@ static bool top_ok, leds_ok, oled_ok, gauge_ok;
 static pcnt_unit_handle_t dial_unit[2];
 
 static otc_ui_t ui;
+/* The latest gauge reading and charger pins, for the `battery` command. */
+static otc_max17048_reading_t last_reading;
+static bool have_reading;
+static uint16_t main_pins = 0xffff;
 static otc_fb_t fb, shown;
 
 static StackType_t task_stack[UI_STACK_BYTES / sizeof(StackType_t)];
@@ -200,6 +206,7 @@ static void read_inputs(otc_ui_input_t *in, otc_ui_status_t *st)
     in->menu = !((main_stable >> BP_MAIN_BTN_MENU) & 1u);
     in->dial[0] = dial_clicks(0);
     in->dial[1] = dial_clicks(1);
+    main_pins = main_stable;
     st->charging = !((main_stable >> BP_MAIN_CHARGING) & 1u);
     st->charged = !((main_stable >> BP_MAIN_CHARGE_DONE) & 1u);
     st->usb = (main_stable >> BP_MAIN_USB_PRESENT) & 1u;
@@ -316,6 +323,8 @@ static void ui_task(void *arg)
             otc_max17048_reading_t r;
             last_gauge = now;
             if (otc_max17048_read(&gauge, &r) == OTC_OK) {
+                last_reading = r;
+                have_reading = true;
                 int pct = r.soc_tenths / 10;
                 st.battery_pct = (int8_t)(pct > 100 ? 100 : pct);
                 /* Time left at the present drain; under 0.5 %/h is too slow to judge. */
@@ -393,6 +402,32 @@ static void ui_task(void *arg)
             }
         }
     }
+}
+
+static int cmd_battery(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    if (!gauge_ok) {
+        printf("fuel gauge not answering (it is powered from the cell: is one fitted?)\n");
+    } else if (!have_reading) {
+        printf("no gauge reading yet\n");
+    } else {
+        const otc_max17048_reading_t *r = &last_reading;
+        printf("cell %u mV | charge %u.%u %% | rate %+d.%u %%/h | alert %s\n", r->cell_mv, r->soc_tenths / 10,
+               r->soc_tenths % 10, r->rate_tenths_per_h / 10, (unsigned)abs(r->rate_tenths_per_h % 10),
+               r->alert ? "yes" : "no");
+    }
+    printf("charger: %s%s | USB %s\n", !((main_pins >> BP_MAIN_CHARGING) & 1u) ? "charging" : "not charging",
+           !((main_pins >> BP_MAIN_CHARGE_DONE) & 1u) ? ", done" : "",
+           (main_pins >> BP_MAIN_USB_PRESENT) & 1u ? "present" : "absent");
+    return 0;
+}
+
+void ui_register(void)
+{
+    const esp_console_cmd_t cmd = {.command = "battery", .help = "Fuel gauge and charger", .func = cmd_battery};
+    ESP_ERROR_CHECK(esp_console_cmd_register(&cmd));
 }
 
 void ui_start(otc_i2c_t *i2c, otc_tca9555_t *main_expander)
