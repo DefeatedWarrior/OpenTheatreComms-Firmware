@@ -11,6 +11,7 @@ static otc_ui_status_t st;
 static otc_ui_out_t out;
 static uint32_t now;
 static uint32_t changed; /* every change since the last reset */
+static otc_ui_action_t action; /* the last action asked for */
 
 static void setup(void)
 {
@@ -49,6 +50,9 @@ static void run(uint32_t ms)
         now += OTC_UI_TICK_MS;
         otc_ui_tick(&ui, &in, &st, now, &out);
         changed |= out.changed;
+        if (out.action != OTC_UI_ACTION_NONE) {
+            action = out.action;
+        }
         in.dial[0] = in.dial[1] = 0;
     }
 }
@@ -186,6 +190,7 @@ static void test_menu(void)
     /* The Info page sets nothing. */
     tap(&in.menu);
     turn(0, OTC_UI_ITEMS);
+    turn(0, -2);
     tap(&in.func);
     changed = 0;
     turn(0, 3);
@@ -471,9 +476,54 @@ static void test_screens(void)
     run(OTC_UI_TICK_MS);
     dump("weak signal");
     tap(&in.menu);
-    turn(0, OTC_UI_ITEMS);
+    turn(0, OTC_UI_ITEMS - 3);
     tap(&in.func);
     dump("info");
+}
+
+/* Setup mode and factory reset: only a deliberate 2 s hold of Fn on their page. */
+static void test_confirm(void)
+{
+    start();
+    action = OTC_UI_ACTION_NONE;
+    tap(&in.menu);
+    turn(0, OTC_UI_ITEMS); /* Factory reset, the last */
+    /* The press that opens the page, held on, does nothing. */
+    in.func = true;
+    run(OTC_UI_CONFIRM_MS + 500);
+    in.func = false;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(ui.screen, OTC_UI_EDIT);
+    CHECK_EQ(action, OTC_UI_ACTION_NONE);
+    /* A short press does nothing either. */
+    tap(&in.func);
+    CHECK_EQ(action, OTC_UI_ACTION_NONE);
+    in.func = true;
+    run(OTC_UI_CONFIRM_MS / 2);
+    dump("factory reset, held halfway");
+    in.func = false;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(action, OTC_UI_ACTION_NONE);
+    /* Held the whole time: reset, once. */
+    in.func = true;
+    run(OTC_UI_CONFIRM_MS + 100);
+    CHECK_EQ(action, OTC_UI_ACTION_FACTORY_RESET);
+    action = OTC_UI_ACTION_NONE;
+    run(OTC_UI_CONFIRM_MS + 100);
+    CHECK_EQ(action, OTC_UI_ACTION_NONE);
+    in.func = false;
+    run(OTC_UI_TICK_MS);
+    /* Back leaves; the page above is setup mode. */
+    tap(&in.back);
+    CHECK_EQ(ui.screen, OTC_UI_MENU);
+    turn(0, -1);
+    tap(&in.func);
+    dump("setup mode");
+    in.func = true;
+    run(OTC_UI_CONFIRM_MS + 100);
+    in.func = false;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(action, OTC_UI_ACTION_SETUP);
 }
 
 int main(void)
@@ -490,5 +540,6 @@ int main(void)
     test_dim();
     test_talk_off();
     test_screens();
+    test_confirm();
     return TEST_RESULT();
 }

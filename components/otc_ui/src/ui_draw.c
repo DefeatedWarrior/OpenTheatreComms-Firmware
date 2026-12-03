@@ -322,13 +322,37 @@ static void info(const otc_ui_t *ui, otc_fb_t *fb)
     otc_fb_text(fb, 2, 47, buf, 1, true);
 }
 
+/* Setup mode or factory reset: what it does, and a bar that fills while Fn is held. */
+static void confirm(const otc_ui_t *ui, otc_fb_t *fb, int page)
+{
+    if (page == OTC_UI_PAGE_SETUP) {
+        otc_fb_text(fb, 2, 13, "Restart into setup:", 1, true);
+        otc_fb_text(fb, 2, 22, "Wi-Fi and web page.", 1, true);
+        otc_fb_text(fb, 2, 31, "No audio until done.", 1, true);
+    } else {
+        otc_fb_text(fb, 2, 13, "Erase all settings", 1, true);
+        otc_fb_text(fb, 2, 22, "and the network", 1, true);
+        otc_fb_text(fb, 2, 31, "pairing, restart.", 1, true);
+    }
+    uint32_t held = ui->fn_armed ? ui->now_ms - ui->fn_down_ms : 0u;
+    if (held > OTC_UI_CONFIRM_MS) {
+        held = OTC_UI_CONFIRM_MS;
+    }
+    hbar(fb, 8, 42, W - 16, 6, (int32_t)held, 0, OTC_UI_CONFIRM_MS);
+    text_centered(fb, W / 2, 56, "Hold Fn: go, Back", 1, true);
+}
+
 static void edit(const otc_ui_t *ui, otc_fb_t *fb)
 {
     const otc_ui_item_t *item = &otc_ui_items[ui->menu_pos];
     otc_fb_fill(fb, 0, 0, W, 9, true);
     otc_fb_text(fb, 2, 1, item->name, 1, false);
-    if (item->setting < 0) {
+    if (item->setting == OTC_UI_PAGE_INFO) {
         info(ui, fb);
+        return;
+    }
+    if (item->setting < 0) {
+        confirm(ui, fb, item->setting);
         return;
     }
     char buf[16];

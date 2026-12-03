@@ -47,7 +47,7 @@ extern "C" {
 #define OTC_UI_BUZZ_PERIOD_MS 250
 #define OTC_UI_BUZZ_MS 650
 #define OTC_UI_LOW_BATTERY_PCT 15
-#define OTC_UI_ITEMS 11              /* menu entries */
+#define OTC_UI_ITEMS 13              /* menu entries */
 #define OTC_UI_MENU_ROWS 6           /* entries on screen at once */
 #define OTC_UI_LOCK_MS 1000          /* Back and Menu held together this long: lock or unlock */
 #define OTC_UI_NOTICE_MS 2000        /* a notice ("Locked") stays this long */
@@ -55,6 +55,7 @@ extern "C" {
 #define OTC_UI_DIM_STEP_MS 10000     /* the dim setting counts in these */
 #define OTC_UI_TALK_OFF_BUZZ_MS 300
 #define OTC_UI_POPUP_MS 1500         /* "TALK CH 3" in big letters when talk, a call or Reply starts */
+#define OTC_UI_CONFIRM_MS 2000       /* Fn held this long on a confirm page (setup, factory reset) */
 
 /* Lights, in this order (the UI task maps them to the LED driver's outputs). */
 enum { OTC_UI_LED_KEY1, OTC_UI_LED_KEY2, OTC_UI_LED_KEY3, OTC_UI_LED_KEY4, OTC_UI_LED_LINK, OTC_UI_LED_BATTERY,
@@ -120,6 +121,13 @@ typedef struct {
 } otc_ui_rgb_t;
 
 /* What the UI wants this tick. */
+/* What the menu's confirm pages ask for. */
+typedef enum {
+    OTC_UI_ACTION_NONE,
+    OTC_UI_ACTION_SETUP,         /* restart into setup mode (Wi-Fi hotspot and set-up pages) */
+    OTC_UI_ACTION_FACTORY_RESET, /* erase settings and pairing, then restart */
+} otc_ui_action_t;
+
 typedef struct {
     uint8_t talk_mask; /* keys talking (bit n = key n+1) */
     uint8_t call_mask; /* keys calling */
@@ -128,6 +136,7 @@ typedef struct {
     bool motor;
     bool dim;          /* nothing has happened for the dim time: dim the screen */
     uint32_t changed;  /* settings changed this tick (bit n = otc_ui_setting_t n): store and apply */
+    otc_ui_action_t action; /* confirmed this tick: the UI task carries it out (both restart) */
 } otc_ui_out_t;
 
 typedef enum { OTC_UI_HOME, OTC_UI_MENU, OTC_UI_EDIT } otc_ui_screen_t;
@@ -171,6 +180,9 @@ typedef struct {
     bool dim;
     uint32_t splash_until;
     char version[OTC_UI_VERSION_MAX + 1];
+    bool fn_armed;          /* Fn pressed on a confirm page, held since fn_down_ms */
+    uint32_t fn_down_ms;
+    otc_ui_action_t action; /* confirmed, waiting to go out */
 } otc_ui_t;
 
 /* Start with these settings (clamped to their limits; key modes come from them). The start-up

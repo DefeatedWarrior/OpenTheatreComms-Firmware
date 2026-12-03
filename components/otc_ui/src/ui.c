@@ -9,7 +9,8 @@ const otc_ui_item_t otc_ui_items[OTC_UI_ITEMS] = {
     {"Volume", OTC_UI_SET_VOLUME},     {"Sidetone", OTC_UI_SET_SIDETONE}, {"Headset", OTC_UI_SET_HEADSET},
     {"Mic boost", OTC_UI_SET_BOOST},   {"Brightness", OTC_UI_SET_BRIGHT}, {"Dim after", OTC_UI_SET_DIM},
     {"Key 1 mode", OTC_UI_SET_MODE1}, {"Key 2 mode", OTC_UI_SET_MODE2}, {"Key 3 mode", OTC_UI_SET_MODE3},
-    {"Key 4 mode", OTC_UI_SET_MODE4}, {"Info", -1},
+    {"Key 4 mode", OTC_UI_SET_MODE4}, {"Info", OTC_UI_PAGE_INFO}, {"Setup mode", OTC_UI_PAGE_SETUP},
+    {"Factory reset", OTC_UI_PAGE_RESET},
 };
 
 static int32_t clamp(int32_t v, int32_t lo, int32_t hi)
@@ -202,6 +203,7 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
         }
         if (func) {
             ui->screen = OTC_UI_EDIT;
+            ui->fn_armed = false; /* the press that opened a confirm page does not count */
         } else if (back) {
             close_menu(ui);
         }
@@ -209,6 +211,22 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
     }
     case OTC_UI_EDIT: {
         int which = otc_ui_items[ui->menu_pos].setting;
+        if (which == OTC_UI_PAGE_SETUP || which == OTC_UI_PAGE_RESET) {
+            /* Confirm by holding Fn: a stray press cannot wipe a pack mid-show. */
+            if (func) {
+                ui->fn_armed = true;
+                ui->fn_down_ms = now;
+            } else if (!in->func) {
+                ui->fn_armed = false;
+            } else if (ui->fn_armed && now - ui->fn_down_ms >= OTC_UI_CONFIRM_MS) {
+                ui->fn_armed = false;
+                ui->action = which == OTC_UI_PAGE_SETUP ? OTC_UI_ACTION_SETUP : OTC_UI_ACTION_FACTORY_RESET;
+            }
+            if (back) {
+                ui->screen = OTC_UI_MENU;
+            }
+            break;
+        }
         if (which >= 0 && turn) {
             changed |= nudge(ui, which, turn);
         }
@@ -337,6 +355,8 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
     }
 
     out->changed = navigate(ui, in, &was);
+    out->action = ui->action;
+    ui->action = OTC_UI_ACTION_NONE;
     sync_modes(ui); /* a mode just changed in the menu applies now */
     out->reply = in->func && ui->screen == OTC_UI_HOME && ui->last_caller != 0;
     /* Something new started: a key opened, a call, Reply. Say so in big letters. */
