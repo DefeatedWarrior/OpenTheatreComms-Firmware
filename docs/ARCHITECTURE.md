@@ -22,7 +22,7 @@ has run on real hardware yet.
   `beacon | join | uplink per pack | mix gap | downlink per pack`.
 - The beacon carries the slot plan, so slot times can change on the base without touching the packs.
 - Audio is never resent. Control messages ride in the same packets and are repeated until acknowledged.
-- Packets are capped at 72 bytes (342 µs on air). The default plan fits 12 packs in 14.5 ms of the 20 ms frame,
+- Packets are capped at 72 bytes (342 µs on air), 4 of them the security tag. The default plan fits 12 packs in 14.5 ms of the 20 ms frame,
   with a 2 ms mix gap. Details: `PROTOCOL.md`.
 
 ### Link layer (`common/`, both ends)
@@ -56,7 +56,7 @@ downlink. On the beltpack those hooks copy to and from the audio task's queues (
 
 ## Audio path
 
-16 kHz mono, 20 ms frames, Opus at 24 kb/s, never more than 64 bytes a frame (the radio slot), with a low-rate copy of
+16 kHz mono, 20 ms frames, Opus at 24 kb/s, never more than 60 bytes a frame (the radio slot less its 4-byte tag), with a low-rate copy of
 the previous frame in each packet for loss recovery. Packs and server both carry audio up to 8 kHz; the packs encode at
 complexity 2, the least at which Opus sends the recovery copy in wideband. See "Codec settings" below.
 
@@ -122,7 +122,7 @@ What this showed:
   instructions are not used. Bigger caches (32 kB instruction, 64 kB data) and quad-speed flash, now in
   `beltpack/sdkconfig.defaults`, gained about 15 %. Complexity 2 and up does not fit.
 - **Constant bit rate is expensive**: SILK re-encodes a frame until it hits the exact size. Variable rate (each frame
-  any size up to the 64-byte slot) saves about a third. The slot is sized for 64 bytes anyway, so nothing is lost.
+  any size up to the 60-byte cap) saves about a third. The slot is sized for 60 bytes of audio anyway, so nothing is lost.
 - **Opus 1.6 leaves the loss-recovery copy out at complexity 0**, and in wideband (audio to 8 kHz) below complexity 2.
   At complexity 1 it is only sent if the band is 6 kHz (Opus narrows it by itself otherwise). Without the copy a lost
   frame can only be guessed: 63 to 77 % error on the lost frame, against 6 % with it (`test_codec`).

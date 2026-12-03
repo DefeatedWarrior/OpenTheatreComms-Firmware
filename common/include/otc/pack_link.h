@@ -22,6 +22,7 @@
 #ifndef OTC_PACK_LINK_H
 #define OTC_PACK_LINK_H
 
+#include "otc/crypto.h"
 #include "otc/ctrl.h"
 #include "otc/protocol.h"
 #include "otc/radio_op.h"
@@ -78,6 +79,7 @@ typedef struct {
     uint32_t joins_sent, joins_accepted;
     uint32_t scans;       /* times the link went back to scanning */
     uint32_t slot_losses; /* times the base no longer listed us */
+    uint32_t bad_tags;    /* beacons or downlinks that failed their check: not ours, or forged */
 } otc_pack_link_stats_t;
 
 typedef struct {
@@ -97,13 +99,16 @@ typedef struct {
     bool beacon_heard; /* in the frame being run */
     otc_beacon_t beacon;
     /* joining */
-    uint32_t nonce;
+    uint32_t nonce;      /* of the request out, 0 if none since we were last connected */
+    uint32_t join_frame; /* the frame that request went in */
     uint32_t join_wait; /* frames left to wait for an answer */
     uint8_t join_tries;
     /* connected */
     uint8_t pack_id;
     uint8_t slot;
     otc_ctrl_t ctrl;
+    otc_aes_t session;  /* this join's key (crypto.h) */
+    bool have_session;
     uint16_t down_history; /* bit set: downlink lost, newest in bit 0 */
     uint8_t down_rssi_step;
     /* antennas: averaged beacon RSSI in 1/16 dB */
@@ -111,6 +116,7 @@ typedef struct {
     uint8_t beacon_antenna;
     otc_pack_link_stats_t stats;
     uint8_t tx[OTC_PKT_MAX_BYTES];
+    uint8_t rx[OTC_PKT_MAX_BYTES]; /* a downlink, decrypted in place */
 } otc_pack_link_t;
 
 void otc_pack_link_init(otc_pack_link_t *l, const otc_pack_link_config_t *cfg,

@@ -16,6 +16,7 @@
 #ifndef OTC_CELL_H
 #define OTC_CELL_H
 
+#include "otc/crypto.h"
 #include "otc/ctrl.h"
 #include "otc/protocol.h"
 #include "otc/radio_op.h"
@@ -68,6 +69,7 @@ typedef struct {
     uint32_t missed;     /* uplinks missed in a row */
     uint16_t history;    /* bit set: uplink lost, newest in bit 0 */
     uint8_t rssi_step;
+    otc_aes_t session; /* the key of the pack's latest join (crypto.h) */
     otc_ctrl_t ctrl;
 } otc_cell_slot_t;
 
@@ -75,6 +77,7 @@ typedef struct {
     uint32_t beacons;
     uint32_t joins_heard, joins_refused, joins_bad;
     uint32_t uplinks, uplinks_lost;
+    uint32_t bad_tags; /* uplinks that failed their check (forged, or an old key) */
     uint32_t downlinks, skipped;
     uint32_t leaves;
 } otc_cell_stats_t;
@@ -109,6 +112,7 @@ typedef struct {
     int8_t ack_sent; /* entry in the beacon being sent, or -1 */
     otc_cell_stats_t stats;
     uint8_t tx[OTC_PKT_MAX_BYTES];
+    uint8_t rx[OTC_PKT_MAX_BYTES]; /* an uplink, decrypted in place */
 } otc_cell_t;
 
 /* `start_us`: the local time frame `first_frame` starts (give it a few milliseconds ahead). */

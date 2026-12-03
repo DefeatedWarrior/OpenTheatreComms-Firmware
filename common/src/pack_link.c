@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "otc/crypto.h"
 #include "otc/hop.h"
 
 #define RSSI_FLOOR_DBM (-130) /* what a missed beacon counts as, for choosing an antenna */
@@ -71,6 +72,13 @@ static void go_join(otc_pack_link_t *l)
 
 static void go_connected(otc_pack_link_t *l, uint8_t pack_id, uint8_t slot, bool fresh)
 {
+    if (fresh) {
+        uint8_t key[OTC_KEY_BYTES];
+        otc_session_key(l->cfg.key, l->cfg.uid, l->nonce, l->join_frame, pack_id, key);
+        otc_aes_init(&l->session, key);
+        l->have_session = true;
+    }
+    l->nonce = 0;
     l->state = OTC_LINK_CONNECTED;
     l->pack_id = pack_id;
     l->slot = slot;
@@ -104,7 +112,15 @@ static bool plan(otc_pack_link_t *l)
 static bool take_beacon(otc_pack_link_t *l, const otc_radio_result_t *res, uint8_t heard_on)
 {
     otc_beacon_t b;
-    if (res->kind != OTC_RES_RX_OK || !otc_beacon_decode(&b, res->data, res->len) ||
+    if (res->kind != OTC_RES_RX_OK) {
+        return false;
+    }
+    size_t len = otc_beacon_open(res->data, res->len, l->cfg.key);
+    if (len == 0u) {
+        l->stats.bad_tags++; /* another network's, or forged */
+        return false;
+    }
+    if (!otc_beacon_decode(&b, res->data, len) ||
         b.version != OTC_PROTO_VERSION || b.net_id != l->cfg.net_id) {
         return false;
     }
@@ -146,11 +162,13 @@ static void after_beacon(otc_pack_link_t *l)
         otc_join_ack_t a;
         if (join_answer(l, &a)) {
             l->stats.joins_accepted++;
-            l->nonce = 0;
             go_connected(l, a.pack_id, a.slot, true);
-        } else if (l->pack_id != OTC_PACK_ID_NONE && l->slot < b->layout.n_slots &&
-                   b->slot_pack[l->slot] == l->pack_id) {
-            go_connected(l, l->pack_id, l->slot, false); /* the base kept our slot */
+        } else if (l->nonce == 0u && l->have_session && l->pack_id != OTC_PACK_ID_NONE &&
+                   l->slot < b->layout.n_slots && b->slot_pack[l->slot] == l->pack_id) {
+            /* The base kept our slot, and with it our session key. Not once a request has
+             * gone out since: the base may have taken it and moved to a new key, so wait for
+             * its answer instead. */
+            go_connected(l, l->pack_id, l->slot, false);
         }
     }
     if (l->state == OTC_LINK_CONNECTED) {
@@ -199,6 +217,7 @@ void otc_pack_link_next(otc_pack_link_t *l, uint32_t now_us, otc_radio_op_t *op)
         return;
     case PL_PHASE_JOIN: {
         l->nonce = l->hooks.random(l->hooks.ctx) | 1u; /* never 0: 0 means "no request out" */
+        l->join_frame = l->frame;
         otc_join_req_t r = {.version = OTC_PROTO_VERSION, .net_id = l->cfg.net_id, .nonce = l->nonce};
         memcpy(r.uid, l->cfg.uid, OTC_UID_BYTES);
         size_t n = otc_join_req_encode(l->tx, sizeof l->tx, &r, l->cfg.key, l->frame);
@@ -215,15 +234,18 @@ void otc_pack_link_next(otc_pack_link_t *l, uint32_t now_us, otc_radio_op_t *op)
         u.loss = otc_pack_link_loss(l);
         u.rssi_step = l->down_rssi_step;
         u.has_ctrl = otc_ctrl_on_tx(&l->ctrl, &u.ctrl_seq, &u.ctrl_ack, &u.ctrl);
-        size_t n = otc_uplink_encode(l->tx, sizeof l->tx, &u);
+        size_t n = otc_uplink_encode(l->tx, OTC_PKT_PLAIN_MAX, &u);
         if (n == 0u) {
             /* The application gave something out of range: send the header so the slot is
              * kept and the keys are seen, without the audio. */
             u.audio = NULL;
             u.audio_len = 0;
             u.battery_pct = u.battery_pct > 100u ? 100u : u.battery_pct;
-            n = otc_uplink_encode(l->tx, sizeof l->tx, &u);
+            n = otc_uplink_encode(l->tx, OTC_PKT_PLAIN_MAX, &u);
         }
+        const otc_pkt_ctx_t ctx = {.dir = OTC_DIR_UP, .pack_id = l->pack_id, .frame = l->frame,
+                                   .net_id = l->cfg.net_id, .cell_id = l->cell_id};
+        n = otc_pkt_seal(l->tx, n, sizeof l->tx, &l->session, &ctx);
         *op = (otc_radio_op_t){.kind = OTC_OP_TX, .channel = ch, .antenna = ant, .at_us = l->plan.up_us,
                                .data = l->tx, .len = (uint8_t)n};
         return;
@@ -244,8 +266,16 @@ static void antenna_heard(otc_pack_link_t *l, uint8_t ant, bool heard, int16_t r
 static void downlink_result(otc_pack_link_t *l, const otc_radio_result_t *res)
 {
     otc_downlink_t d;
-    bool ok = res->kind == OTC_RES_RX_OK && otc_downlink_decode(&d, res->data, res->len) &&
-              d.pack_id == l->pack_id && d.seq == (uint16_t)l->frame;
+    size_t len = 0;
+    if (res->kind == OTC_RES_RX_OK && res->len <= sizeof l->rx) {
+        const otc_pkt_ctx_t ctx = {.dir = OTC_DIR_DOWN, .pack_id = l->pack_id, .frame = l->frame,
+                                   .net_id = l->cfg.net_id, .cell_id = l->cell_id};
+        memcpy(l->rx, res->data, res->len);
+        len = otc_pkt_open(l->rx, res->len, &l->session, &ctx);
+        l->stats.bad_tags += len == 0u;
+    }
+    bool ok = len > 0u && otc_downlink_decode(&d, l->rx, len) && d.pack_id == l->pack_id &&
+              d.seq == (uint16_t)l->frame;
     l->down_history = (uint16_t)((uint32_t)l->down_history << 1 | (ok ? 0u : 1u));
     if (!ok) {
         l->stats.downlinks_lost++;

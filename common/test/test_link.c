@@ -404,9 +404,10 @@ static void test_stranger(void)
     world(1, ppm);
     pack_init(&packs[0], 0, 5.0, wrong);
     run_s(5.0);
-    CHECK(packs[0].link.state != OTC_LINK_CONNECTED);
-    CHECK(packs[0].link.stats.joins_sent > 0u);
-    CHECK(base.cell.stats.joins_bad > 0u);
+    /* It cannot even check the base's beacons, so it never gets as far as asking to join. */
+    CHECK_EQ(packs[0].link.state, OTC_LINK_SCAN);
+    CHECK_EQ(packs[0].link.stats.joins_sent, 0);
+    CHECK(packs[0].link.stats.bad_tags > 0u);
     CHECK_EQ(base.joins, 0);
 }
 

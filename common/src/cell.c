@@ -150,6 +150,9 @@ static void handle_join(otc_cell_t *c, const otc_radio_result_t *res)
     s->pack_id = id;
     memcpy(s->uid, r.uid, OTC_UID_BYTES);
     otc_ctrl_init(&s->ctrl); /* a join starts both ends' control numbers again */
+    uint8_t key[OTC_KEY_BYTES];
+    otc_session_key(c->cfg.key, r.uid, r.nonce, c->frame, id, key);
+    otc_aes_init(&s->session, key);
     otc_join_ack_t a = {.pack_id = id, .slot = (uint8_t)slot};
     memcpy(a.uid, r.uid, OTC_UID_BYTES);
     queue_ack(c, &a, r.nonce);
@@ -185,7 +188,8 @@ static void build_beacon(otc_cell_t *c, otc_radio_op_t *op)
             break;
         }
     }
-    size_t n = otc_beacon_encode(c->tx, sizeof c->tx, &b);
+    size_t n = otc_beacon_encode(c->tx, sizeof c->tx - OTC_TAG_BYTES, &b);
+    n = otc_beacon_seal(c->tx, n, sizeof c->tx, c->cfg.key);
     *op = (otc_radio_op_t){.kind = OTC_OP_TX, .channel = channel(c), .at_us = c->frame_start_us,
                            .data = c->tx, .len = (uint8_t)n};
 }
@@ -235,12 +239,15 @@ void otc_cell_next(otc_cell_t *c, otc_radio_op_t *op)
                 d.loss = otc_cell_loss(c, c->index);
                 d.rssi_step = s->rssi_step;
                 d.has_ctrl = otc_ctrl_on_tx(&s->ctrl, &d.ctrl_seq, &d.ctrl_ack, &d.ctrl);
-                size_t n = otc_downlink_encode(c->tx, sizeof c->tx, &d);
+                size_t n = otc_downlink_encode(c->tx, OTC_PKT_PLAIN_MAX, &d);
                 if (n == 0u) {
                     d.audio = NULL;
                     d.audio_len = 0;
-                    n = otc_downlink_encode(c->tx, sizeof c->tx, &d);
+                    n = otc_downlink_encode(c->tx, OTC_PKT_PLAIN_MAX, &d);
                 }
+                const otc_pkt_ctx_t ctx = {.dir = OTC_DIR_DOWN, .pack_id = s->pack_id, .frame = c->frame,
+                                           .net_id = c->cfg.net_id, .cell_id = c->cfg.cell_id};
+                n = otc_pkt_seal(c->tx, n, sizeof c->tx, &s->session, &ctx);
                 *op = (otc_radio_op_t){.kind = OTC_OP_TX, .channel = channel(c),
                                        .at_us = c->frame_start_us +
                                                 otc_layout_down_start_us(&c->cfg.layout, c->index),
@@ -259,8 +266,16 @@ static void uplink_result(otc_cell_t *c, uint8_t slot, const otc_radio_result_t 
 {
     otc_cell_slot_t *s = &c->slots[slot];
     otc_uplink_t u;
-    bool ok = res->kind == OTC_RES_RX_OK && otc_uplink_decode(&u, res->data, res->len) &&
-              u.pack_id == s->pack_id && u.seq == (uint16_t)c->frame;
+    size_t len = 0;
+    if (res->kind == OTC_RES_RX_OK && res->len <= sizeof c->rx) {
+        const otc_pkt_ctx_t ctx = {.dir = OTC_DIR_UP, .pack_id = s->pack_id, .frame = c->frame,
+                                   .net_id = c->cfg.net_id, .cell_id = c->cfg.cell_id};
+        memcpy(c->rx, res->data, res->len);
+        len = otc_pkt_open(c->rx, res->len, &s->session, &ctx);
+        c->stats.bad_tags += len == 0u;
+    }
+    bool ok = len > 0u && otc_uplink_decode(&u, c->rx, len) && u.pack_id == s->pack_id &&
+              u.seq == (uint16_t)c->frame;
     s->history = (uint16_t)((uint32_t)s->history << 1 | (ok ? 0u : 1u));
     if (!ok) {
         c->stats.uplinks_lost++;

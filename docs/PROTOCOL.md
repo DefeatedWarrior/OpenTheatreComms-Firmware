@@ -86,9 +86,10 @@ only with Will's say-so.
 Byte 0 of every packet is the type (high four bits) and flags (low four bits). A flag bit with no meaning yet is sent
 as 0 and ignored when received, so a later version can give it one.
 
-### Uplink (type 4): 8 bytes + control + audio, at most 72 bytes in all
+### Uplink (type 4): 8 bytes + control + audio + 4-byte tag, at most 72 bytes in all
 
-A full Opus frame (64 bytes) fills the packet by itself. When a control block does not fit beside a frame's audio, the
+The tables below are the packet before protection (at most 68 bytes); see Security for the tag and encryption.
+A full Opus frame (60 bytes) fills the packet by itself. When a control block does not fit beside a frame's audio, the
 block goes and that frame's audio is left out (the codec's loss recovery fills it in from the next frame). Control
 blocks are rare, so this costs little.
 
@@ -102,7 +103,8 @@ blocks are rare, so this costs little.
 | 6 | Low four bits: downlink signal strength step. High four bits: downlinks missed in the last 16 frames |
 | 7 | Low four bits: control acknowledgement. High four bits: control number |
 | … | Control block, if flagged: length (type + payload), type, payload (up to 22 bytes) |
-| … | One Opus frame (up to 64 bytes), if any |
+| … | One Opus frame (up to 60 bytes), if any |
+| … | Tag, 4 bytes (Security) |
 
 The key and call bits are resent every frame, so a lost packet cannot leave a talk stuck open.
 
@@ -120,7 +122,7 @@ The key and call bits are resent every frame, so a lost packet cannot leave a ta
 
 Signal strength steps are 5 dB: step 0 is −110 dBm or weaker, step 15 is −35 dBm or stronger.
 
-### Beacon (type 1): 15 bytes + one byte per slot + optional control block
+### Beacon (type 1): 15 bytes + one byte per slot + optional control block + 4-byte tag
 
 | Byte | Field |
 |---|---|
@@ -133,6 +135,7 @@ Signal strength steps are 5 dB: step 0 is −110 dBm or weaker, step 15 is −35
 | 10–14 | Beacon, join, uplink, gap and downlink times, each in 20 µs units |
 | 15… | Pack ID in each slot, 0 = free |
 | … | Control block, if flagged: a join answer |
+| … | Tag: SipHash-2-4 over everything before it, keyed with the network key, 4 bytes little-endian |
 
 A pack ignores a beacon whose slot plan does not fit in 20 ms, or that says a server is both mixing and missing.
 
@@ -151,7 +154,27 @@ The base answers with a control block of type `JOIN_ACK` in a beacon: the pack's
 and a tag over those and the request's random number. A stranger without the key cannot make a valid request, a recorded
 request fails in any later frame, and a pack only accepts the answer to its own latest request.
 
-Known gap in version 0: once joined, uplinks and downlinks are not authenticated or encrypted. That arrives with AES.
+## Security
+
+Every packet but the join request (which has its own tag) carries a 4-byte tag, so a radio without the network key
+can neither steer packs nor talk into the show, and cannot listen.
+
+- **Beacons** are readable (a pack must see the slot plan before it has a session) and tagged with SipHash-2-4 under
+  the network key. A pack drops a beacon whose tag is wrong, so a stranger's or a forged beacon is never followed.
+- **Session key.** When a pack joins, both ends make a key for that join alone: AES-128 with the network key over
+  `'S'`, the pack's permanent ID (6 bytes), the request's random number (4 bytes, little-endian), the frame the
+  request was sent in (4 bytes, little-endian) and the new pack ID. A fresh join always gives a fresh key.
+- **Uplinks and downlinks** are AES-128-CCM (NIST SP 800-38C) with a 4-byte tag and a 2-byte length field. The 8-byte
+  header is authenticated but left readable; the control block and audio are encrypted. The 13-byte nonce is:
+  direction (0 up, 1 down), pack ID, the full 32-bit frame counter (little-endian), network ID (little-endian), cell
+  ID, then four zeros. A key and nonce never repeat within a session, and a packet replayed in another frame fails.
+- A packet whose tag fails is dropped and counted (`bad_tags`) as if it were lost. Audio is never held up by it.
+- A pack that returns to a kept slot without having joined (after losing the cell briefly) keeps its session; one
+  that sends a new join request waits for the answer, because the base will have made a new key.
+
+A 4-byte tag lets a forger hit one packet in 4 billion tries, at most 50 tries a second per slot: fine for a show,
+where a forged packet is at worst one 20 ms frame of noise. Tests and Go mirror: `common/src/crypto.c`,
+`server/protocol/crypto.go`, vectors `common/testdata/vectors.txt` (`session`, `seal`, `bcnseal`).
 
 ## Control messages
 

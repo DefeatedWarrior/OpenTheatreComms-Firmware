@@ -320,6 +320,14 @@ addresses, and the netlist confirms them.
   screen). Tiles keep every key's level in view, paired as the dials are; the banner gives the big, glanceable "who
   am I talking to" for 1.5 s when something starts, and for the whole of an incoming call.
 
+- **2026-12-03. Packets encrypted and tagged: AES-128-CCM, 4-byte tag** (Will asked for it now). Uplinks and downlinks
+  use a per-join session key; beacons carry a SipHash tag with the network key (`docs/PROTOCOL.md`, Security). The tag
+  comes out of the 72-byte packet, so audio is capped at 60 bytes instead of 64: exactly 24 kb/s, so Opus still sends
+  its loss-recovery copy, and the top bit rate setting is now 24000. AES is written out (FIPS-197) rather than taken
+  from mbedTLS so the same code runs in the host tests; it is checked against FIPS-197, RFC 3610 and Python's
+  `cryptography`. A 4-byte tag is weak against a patient forger but a forged packet is one frame of noise, and every
+  extra byte comes out of the audio.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
