@@ -10,8 +10,11 @@
  *   Menu         tapped: open or close the menu. In the menu a dial moves, Function picks
  *                or confirms, Back goes back a step.
  *   Back         leave the menu; outside it, clear the caller.
+ *   Back + Menu  held together for a second: lock or unlock the dials, Menu and Back.
  *
- * The talk keys always work, menu open or not: the menu never blocks talking.
+ * The talk keys (and Reply) always work, menu open or locked: nothing here blocks talking.
+ * Left alone for the "dim after" time, the screen and the ready lights dim; anything wakes
+ * them.
  * No heap; one otc_ui_t holds everything.
  */
 #ifndef OTC_UI_H
@@ -30,6 +33,8 @@ extern "C" {
 #define OTC_UI_KEYS 4
 #define OTC_UI_LEVEL_MAX 15 /* listen levels 0 (off) .. 15 (full), as in the mixer */
 #define OTC_UI_LABEL_MAX 5  /* characters of a key label that fit its column */
+#define OTC_UI_NAME_MAX 10  /* characters of the pack's name shown in the status bar */
+#define OTC_UI_VERSION_MAX 15
 #define OTC_UI_TICK_MS 20
 
 /* Timings, ms. */
@@ -42,8 +47,13 @@ extern "C" {
 #define OTC_UI_BUZZ_PERIOD_MS 250
 #define OTC_UI_BUZZ_MS 650
 #define OTC_UI_LOW_BATTERY_PCT 15
-#define OTC_UI_ITEMS 6               /* menu entries */
+#define OTC_UI_ITEMS 11              /* menu entries */
 #define OTC_UI_MENU_ROWS 6           /* entries on screen at once */
+#define OTC_UI_LOCK_MS 1000          /* Back and Menu held together this long: lock or unlock */
+#define OTC_UI_NOTICE_MS 2000        /* a notice ("Locked") stays this long */
+#define OTC_UI_SPLASH_MS 1500        /* the start-up screen */
+#define OTC_UI_DIM_STEP_MS 10000     /* the dim setting counts in these */
+#define OTC_UI_TALK_OFF_BUZZ_MS 300
 
 /* Lights, in this order (the UI task maps them to the LED driver's outputs). */
 enum { OTC_UI_LED_KEY1, OTC_UI_LED_KEY2, OTC_UI_LED_KEY3, OTC_UI_LED_KEY4, OTC_UI_LED_LINK, OTC_UI_LED_BATTERY,
@@ -60,6 +70,11 @@ typedef enum {
     OTC_UI_SET_HEADSET,  /* 0 by jack sense, 1 XLR, 2 3.5 mm */
     OTC_UI_SET_BOOST,    /* mic boost of the headset in use, dB */
     OTC_UI_SET_BRIGHT,   /* screen and lights, 1..8 */
+    OTC_UI_SET_DIM,      /* dim after this many 10 s untouched, 0 = never */
+    OTC_UI_SET_MODE1,    /* key 1 .. 4 mode, an otc_key_mode_t */
+    OTC_UI_SET_MODE2,
+    OTC_UI_SET_MODE3,
+    OTC_UI_SET_MODE4,
     OTC_UI_SET_COUNT
 } otc_ui_setting_t;
 
@@ -87,6 +102,9 @@ typedef struct {
     uint8_t call_keys;   /* keys to flash for that call (bit n = key n+1) */
     uint8_t activity;    /* someone is talking on key n+1's channel */
     bool jack;           /* the 3.5 mm headset is in use (else XLR) */
+    int16_t hours_left;  /* battery time left at the present drain, -1 unknown */
+    uint8_t talker[OTC_UI_KEYS]; /* pack talking on each key's channel, 0 unknown */
+    char name[OTC_UI_NAME_MAX + 1]; /* this pack's name from the base, "" for none */
 } otc_ui_status_t;
 
 /* Raw inputs for one tick. Keys and buttons already debounced. */
@@ -107,6 +125,7 @@ typedef struct {
     bool reply;        /* talking to the last caller */
     otc_ui_rgb_t led[OTC_UI_LEDS];
     bool motor;
+    bool dim;          /* nothing has happened for the dim time: dim the screen */
     uint32_t changed;  /* settings changed this tick (bit n = otc_ui_setting_t n): store and apply */
 } otc_ui_out_t;
 
@@ -131,7 +150,6 @@ typedef struct {
     /* menu */
     otc_ui_screen_t screen;
     uint8_t menu_pos, menu_top;
-    uint32_t menu_idle_since;
     /* calls */
     uint8_t last_caller;
     bool was_called;
@@ -141,13 +159,27 @@ typedef struct {
     /* this tick's outputs, for drawing */
     uint8_t talk_mask, call_mask;
     bool replying;
+    /* lock */
+    bool locked, lock_combo_done;
+    uint32_t lock_combo_ms;
+    /* notices, dimming, start-up */
+    char notice[22];
+    uint32_t notice_until;
+    uint32_t active_ms;     /* the last time anything happened */
+    bool dim;
+    uint32_t splash_until;
+    char version[OTC_UI_VERSION_MAX + 1];
 } otc_ui_t;
 
-/* Start with these settings (values within their limits) and every key in `mode`. */
-void otc_ui_init(otc_ui_t *ui, const otc_ui_settings_t *set, otc_key_mode_t mode, uint32_t now_ms);
+/* Start with these settings (clamped to their limits; key modes come from them). The start-up
+ * screen shows `version` for OTC_UI_SPLASH_MS. */
+void otc_ui_init(otc_ui_t *ui, const otc_ui_settings_t *set, const char *version, uint32_t now_ms);
 
-/* A key's label (from its key profile; "CH 1" .. "CH 4" until one arrives) and mode. */
-void otc_ui_set_key(otc_ui_t *ui, uint8_t key, const char *label, otc_key_mode_t mode);
+/* A key's label (from its key profile; "CH 1" .. "CH 4" until one arrives). */
+void otc_ui_set_key_label(otc_ui_t *ui, uint8_t key, const char *label);
+
+/* The base switched every talk key off ("all talk off"): close them, buzz, and say so. */
+void otc_ui_talk_off(otc_ui_t *ui);
 
 /* A setting changed elsewhere (the console, or the headset swapped so Mic boost now means
  * the other one). Clamped to its limits; not reported back as a change. */

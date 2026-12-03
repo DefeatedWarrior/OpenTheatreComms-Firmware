@@ -6,9 +6,10 @@
 #include "ui_private.h"
 
 const otc_ui_item_t otc_ui_items[OTC_UI_ITEMS] = {
-    {"Volume", OTC_UI_SET_VOLUME},     {"Sidetone", OTC_UI_SET_SIDETONE},
-    {"Headset", OTC_UI_SET_HEADSET},   {"Mic boost", OTC_UI_SET_BOOST},
-    {"Brightness", OTC_UI_SET_BRIGHT}, {"Info", -1},
+    {"Volume", OTC_UI_SET_VOLUME},     {"Sidetone", OTC_UI_SET_SIDETONE}, {"Headset", OTC_UI_SET_HEADSET},
+    {"Mic boost", OTC_UI_SET_BOOST},   {"Brightness", OTC_UI_SET_BRIGHT}, {"Dim after", OTC_UI_SET_DIM},
+    {"Key 1 mode", OTC_UI_SET_MODE1}, {"Key 2 mode", OTC_UI_SET_MODE2}, {"Key 3 mode", OTC_UI_SET_MODE3},
+    {"Key 4 mode", OTC_UI_SET_MODE4}, {"Info", -1},
 };
 
 static int32_t clamp(int32_t v, int32_t lo, int32_t hi)
@@ -22,7 +23,24 @@ static bool before(uint32_t a, uint32_t b)
     return (int32_t)(a - b) < 0;
 }
 
-void otc_ui_init(otc_ui_t *ui, const otc_ui_settings_t *set, otc_key_mode_t mode, uint32_t now_ms)
+static void notice(otc_ui_t *ui, const char *text)
+{
+    snprintf(ui->notice, sizeof ui->notice, "%s", text);
+    ui->notice_until = ui->now_ms + OTC_UI_NOTICE_MS;
+}
+
+/* Keys follow their mode settings. */
+static void sync_modes(otc_ui_t *ui)
+{
+    for (int k = 0; k < OTC_UI_KEYS; k++) {
+        otc_key_mode_t m = (otc_key_mode_t)ui->set.value[OTC_UI_SET_MODE1 + k];
+        if (ui->keys[k].mode != m) {
+            otc_key_set_mode(&ui->keys[k], m);
+        }
+    }
+}
+
+void otc_ui_init(otc_ui_t *ui, const otc_ui_settings_t *set, const char *version, uint32_t now_ms)
 {
     memset(ui, 0, sizeof *ui);
     ui->set = *set;
@@ -31,28 +49,26 @@ void otc_ui_init(otc_ui_t *ui, const otc_ui_settings_t *set, otc_key_mode_t mode
     }
     ui->timing = (otc_key_timing_t)OTC_KEY_TIMING_DEFAULT;
     for (uint8_t k = 0; k < OTC_UI_KEYS; k++) {
-        otc_key_init(&ui->keys[k], mode);
+        otc_key_init(&ui->keys[k], (otc_key_mode_t)ui->set.value[OTC_UI_SET_MODE1 + k]);
         snprintf(ui->label[k], sizeof ui->label[k], "CH %u", (unsigned)(k + 1));
     }
+    snprintf(ui->version, sizeof ui->version, "%s", version ? version : "");
     ui->selected[0] = 0;
     ui->selected[1] = 2;
     ui->level_key = -1;
     ui->screen = OTC_UI_HOME;
     ui->now_ms = now_ms;
+    ui->active_ms = now_ms;
+    ui->splash_until = now_ms + OTC_UI_SPLASH_MS;
     ui->st.link = OTC_UI_LINK_SEARCHING;
     ui->st.battery_pct = -1;
+    ui->st.hours_left = -1;
 }
 
-void otc_ui_set_key(otc_ui_t *ui, uint8_t key, const char *label, otc_key_mode_t mode)
+void otc_ui_set_key_label(otc_ui_t *ui, uint8_t key, const char *label)
 {
-    if (key >= OTC_UI_KEYS) {
-        return;
-    }
-    if (label) {
+    if (key < OTC_UI_KEYS && label) {
         snprintf(ui->label[key], sizeof ui->label[key], "%s", label);
-    }
-    if (ui->keys[key].mode != mode) {
-        otc_key_set_mode(&ui->keys[key], mode);
     }
 }
 
@@ -61,6 +77,17 @@ void otc_ui_set_value(otc_ui_t *ui, otc_ui_setting_t which, int32_t value)
     if ((unsigned)which < OTC_UI_SET_COUNT) {
         ui->set.value[which] = clamp(value, ui->set.min[which], ui->set.max[which]);
     }
+}
+
+void otc_ui_talk_off(otc_ui_t *ui)
+{
+    for (int k = 0; k < OTC_UI_KEYS; k++) {
+        otc_key_force_off(&ui->keys[k]);
+    }
+    ui->motor_start = ui->now_ms;
+    ui->motor_until = ui->now_ms + OTC_UI_TALK_OFF_BUZZ_MS;
+    ui->active_ms = ui->now_ms;
+    notice(ui, "Talk off by base");
 }
 
 /* Move a setting by `step`; returns its bit if it changed. */
@@ -79,15 +106,46 @@ static void close_menu(otc_ui_t *ui)
     ui->screen = OTC_UI_HOME;
 }
 
+/* Back and Menu held together: lock or unlock, once per hold. Returns true while the
+ * two are held together (they then do nothing else). */
+static bool lock_combo(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_input_t *was)
+{
+    bool both = in->back && in->menu;
+    if (!both) {
+        if (!in->back && !in->menu) {
+            ui->lock_combo_done = false;
+        }
+        return ui->lock_combo_done; /* until both are let go */
+    }
+    if (!(was->back && was->menu)) {
+        ui->lock_combo_ms = ui->now_ms;
+    }
+    ui->menu_used_for_volume = true; /* letting go of Menu is not a tap */
+    if (!ui->lock_combo_done && ui->now_ms - ui->lock_combo_ms >= OTC_UI_LOCK_MS) {
+        ui->lock_combo_done = true;
+        ui->locked = !ui->locked;
+        close_menu(ui);
+        notice(ui, ui->locked ? "Locked" : "Unlocked");
+    }
+    return true;
+}
+
 /* The Menu button, the dials and the menu. Returns the settings changed. */
 static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_input_t *was)
 {
     uint32_t changed = 0;
     const uint32_t now = ui->now_ms;
     int turn = in->dial[0] + in->dial[1];
-    bool any = turn != 0 || in->back || in->func || in->menu;
-    for (int k = 0; k < OTC_UI_KEYS; k++) {
-        any = any || in->key[k];
+
+    if (lock_combo(ui, in, was)) {
+        return 0;
+    }
+    if (ui->locked) {
+        bool tried = turn != 0 || (in->menu && !was->menu) || (in->back && !was->back);
+        if (tried) {
+            notice(ui, "Locked: Back+Menu");
+        }
+        return 0;
     }
 
     /* Menu: a tap opens or closes the menu; held, the dials set the earpiece volume. */
@@ -158,13 +216,6 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
         break;
     }
     }
-
-    /* The menu closes by itself when left alone. */
-    if (ui->screen == OTC_UI_HOME || any) {
-        ui->menu_idle_since = now;
-    } else if (now - ui->menu_idle_since >= OTC_UI_MENU_IDLE_MS) {
-        close_menu(ui);
-    }
     return changed;
 }
 
@@ -197,8 +248,8 @@ static void lights(const otc_ui_t *ui, otc_ui_out_t *out)
             c = flash ? AMBER : OFF;
         } else if (st->activity & bit) {
             c = GREEN;
-        } else if (ui->keys[k].mode == OTC_KEY_OFF) {
-            c = OFF;
+        } else if (ui->keys[k].mode == OTC_KEY_OFF || ui->dim) {
+            c = OFF; /* dimmed: "ready" needs no light in the dark */
         } else {
             c = DIM_WHITE;
         }
@@ -206,7 +257,7 @@ static void lights(const otc_ui_t *ui, otc_ui_out_t *out)
     }
     switch (st->link) {
     case OTC_UI_LINK_CONNECTED:
-        out->led[OTC_UI_LED_LINK] = DIM_GREEN;
+        out->led[OTC_UI_LED_LINK] = ui->dim ? OFF : DIM_GREEN;
         break;
     case OTC_UI_LINK_SEARCHING:
     case OTC_UI_LINK_JOINING:
@@ -234,6 +285,15 @@ static void lights(const otc_ui_t *ui, otc_ui_out_t *out)
     }
 }
 
+static bool anything_pressed(const otc_ui_input_t *in)
+{
+    bool any = in->dial[0] || in->dial[1] || in->back || in->func || in->menu;
+    for (int k = 0; k < OTC_UI_KEYS; k++) {
+        any = any || in->key[k];
+    }
+    return any;
+}
+
 void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *st, uint32_t now_ms,
                  otc_ui_out_t *out)
 {
@@ -249,7 +309,6 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
         if (st->caller_id) {
             ui->last_caller = st->caller_id;
         }
-        ui->call_seen_ms = now_ms;
         ui->motor_start = now_ms;
         ui->motor_until = now_ms + OTC_UI_BUZZ_MS;
         ui->call_shown = true;
@@ -264,7 +323,8 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
     uint32_t t = now_ms - ui->motor_start;
     out->motor = before(now_ms, ui->motor_until) && t % OTC_UI_BUZZ_PERIOD_MS < OTC_UI_BUZZ_ON_MS;
 
-    /* Talk keys first, whatever the screen shows. */
+    /* Talk keys first, whatever the screen shows or the lock says. */
+    sync_modes(ui);
     for (int k = 0; k < OTC_UI_KEYS; k++) {
         otc_key_update(&ui->keys[k], &ui->timing, in->key[k], now_ms);
         if (in->key[k] && !was.key[k]) {
@@ -275,6 +335,7 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
     }
 
     out->changed = navigate(ui, in, &was);
+    sync_modes(ui); /* a mode just changed in the menu applies now */
     out->reply = in->func && ui->screen == OTC_UI_HOME && ui->last_caller != 0;
     ui->replying = out->reply;
     ui->talk_mask = out->talk_mask;
@@ -282,6 +343,20 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
     if (!before(now_ms, ui->level_shown_until)) {
         ui->level_key = -1;
     }
+
+    /* The menu closes by itself when left alone; the screen dims. Talking, a call or a
+     * message on screen all count as something happening. */
+    bool busy = anything_pressed(in) || st->called || out->talk_mask || out->call_mask ||
+                before(now_ms, ui->notice_until);
+    if (busy) {
+        ui->active_ms = now_ms;
+    }
+    if (ui->screen != OTC_UI_HOME && now_ms - ui->active_ms >= OTC_UI_MENU_IDLE_MS) {
+        close_menu(ui);
+    }
+    int32_t dim_after = ui->set.value[OTC_UI_SET_DIM];
+    ui->dim = dim_after > 0 && now_ms - ui->active_ms >= (uint32_t)dim_after * OTC_UI_DIM_STEP_MS;
+    out->dim = ui->dim;
     lights(ui, out);
     ui->last_in = *in;
 }

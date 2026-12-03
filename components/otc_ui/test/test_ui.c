@@ -15,18 +15,30 @@ static uint32_t changed; /* every change since the last reset */
 static void setup(void)
 {
     otc_ui_settings_t s = {
-        .value = {-10, 10, 10, 10, 10, 4, 0, 8, 6},
-        .min = {-57, 0, 0, 0, 0, 0, 0, 0, 1},
-        .max = {6, 15, 15, 15, 15, 8, 2, 24, 8},
+        /* volume, levels 1-4, sidetone, headset, boost, bright, dim, modes 1-4 */
+        .value = {-10, 10, 10, 10, 10, 4, 0, 8, 6, 3, 2, 2, 2, 2},
+        .min = {-57, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0},
+        .max = {6, 15, 15, 15, 15, 8, 2, 24, 8, 12, 3, 3, 3, 3},
     };
     now = 1000;
-    otc_ui_init(&ui, &s, OTC_KEY_AUTO, now);
+    otc_ui_init(&ui, &s, "v0.4.2", now);
     memset(&in, 0, sizeof in);
     memset(&st, 0, sizeof st);
     st.link = OTC_UI_LINK_CONNECTED;
     st.pack_id = 3;
     st.signal = 3;
     st.battery_pct = 80;
+    st.hours_left = -1;
+    changed = 0;
+}
+
+static void run(uint32_t ms);
+
+/* setup(), then past the start-up screen. */
+static void start(void)
+{
+    setup();
+    run(OTC_UI_SPLASH_MS);
     changed = 0;
 }
 
@@ -85,7 +97,7 @@ static int lit(const otc_fb_t *fb, int x0, int y0, int w, int h)
 /* Each dial sets its pair's last-used key, starting with key 1 and key 3. */
 static void test_dials_follow_last_key(void)
 {
-    setup();
+    start();
     turn(0, 2);
     CHECK_EQ(ui.set.value[OTC_UI_SET_LEVEL1], 12);
     CHECK(changed & (1u << OTC_UI_SET_LEVEL1));
@@ -115,7 +127,7 @@ static void test_dials_follow_last_key(void)
 /* Menu held and turned: the volume, and no menu. A quick tap: the menu. */
 static void test_menu_button(void)
 {
-    setup();
+    start();
     in.menu = true;
     run(200);
     turn(0, 3);
@@ -151,14 +163,14 @@ static void test_menu_button(void)
 /* Through the menu: move, pick, set, confirm, back out; and it closes by itself. */
 static void test_menu(void)
 {
-    setup();
+    start();
     tap(&in.menu);
     dump("menu");
     turn(0, 1); /* Sidetone */
     CHECK_EQ(ui.menu_pos, 1);
     turn(1, 20);
     CHECK_EQ(ui.menu_pos, OTC_UI_ITEMS - 1); /* stops at the end */
-    turn(1, -4);                            /* back to Sidetone */
+    turn(1, -(OTC_UI_ITEMS - 2));           /* back to Sidetone */
     changed = 0;
     tap(&in.func);
     CHECK_EQ(ui.screen, OTC_UI_EDIT);
@@ -190,7 +202,7 @@ static void test_menu(void)
 /* The talk keys work with the menu open, and the menu does not take them. */
 static void test_talk_in_menu(void)
 {
-    setup();
+    start();
     tap(&in.menu);
     in.key[2] = true;
     run(1000); /* a hold: momentary */
@@ -216,7 +228,7 @@ static void test_talk_in_menu(void)
 /* A call coming in: buzz three times, flash the keys, show who; Function replies. */
 static void test_call(void)
 {
-    setup();
+    start();
     st.called = true;
     st.caller_id = 7;
     st.call_keys = 1u << 1;
@@ -268,7 +280,7 @@ static void test_call(void)
 /* The status lights and the brightness setting. */
 static void test_lights(void)
 {
-    setup();
+    start();
     run(OTC_UI_TICK_MS);
     CHECK(out.led[OTC_UI_LED_LINK].g > 0 && out.led[OTC_UI_LED_LINK].r == 0);
     CHECK_EQ(out.led[OTC_UI_LED_BATTERY].r + out.led[OTC_UI_LED_BATTERY].g, 0);
@@ -297,8 +309,9 @@ static void test_lights(void)
     CHECK_EQ(ui.set.value[OTC_UI_SET_BRIGHT], 8);
 
     /* A key with no channel stays dark and shows no level. */
-    otc_ui_set_key(&ui, 3, "", OTC_KEY_OFF);
-    otc_ui_set_key(&ui, 0, "DSM", OTC_KEY_AUTO);
+    otc_ui_set_value(&ui, OTC_UI_SET_MODE4, OTC_KEY_OFF);
+    otc_ui_set_key_label(&ui, 3, "");
+    otc_ui_set_key_label(&ui, 0, "DSM");
     run(OTC_UI_TICK_MS);
     CHECK_EQ(out.led[OTC_UI_LED_KEY4].r + out.led[OTC_UI_LED_KEY4].g + out.led[OTC_UI_LED_KEY4].b, 0);
     otc_fb_t fb;
@@ -311,11 +324,149 @@ static void test_lights(void)
 /* Long labels are cut to fit the column. */
 static void test_labels(void)
 {
-    setup();
-    otc_ui_set_key(&ui, 1, "LIGHTING", OTC_KEY_LATCH);
+    start();
+    otc_ui_set_key_label(&ui, 1, "LIGHTING");
     CHECK_EQ(strlen(ui.label[1]), OTC_UI_LABEL_MAX);
-    CHECK_EQ(ui.keys[1].mode, OTC_KEY_LATCH);
-    otc_ui_set_key(&ui, 9, "X", OTC_KEY_LATCH); /* no such key: ignored */
+    otc_ui_set_key_label(&ui, 9, "X"); /* no such key: ignored */
+}
+
+/* Key modes from the menu: key 2 set to momentary talks only while held. */
+static void test_key_modes(void)
+{
+    start();
+    tap(&in.menu);
+    turn(0, 7); /* Key 2 mode */
+    CHECK_EQ(ui.menu_pos, 7);
+    CHECK(ui.menu_top > 0); /* scrolled */
+    dump("menu scrolled to key 2 mode");
+    tap(&in.func);
+    turn(0, -1); /* Auto -> Hold */
+    CHECK_EQ(ui.set.value[OTC_UI_SET_MODE2], OTC_KEY_MOMENTARY);
+    CHECK(changed & (1u << OTC_UI_SET_MODE2));
+    dump("key 2 mode: hold");
+    tap(&in.back);
+    tap(&in.back);
+    tap(&in.key[1]); /* a tap no longer latches */
+    run(500);
+    CHECK_EQ(out.talk_mask, 0);
+    in.key[1] = true;
+    run(200);
+    CHECK_EQ(out.talk_mask, 1u << 1);
+    in.key[1] = false;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(out.talk_mask, 0);
+}
+
+/* Back and Menu held for a second: locked. Dials and the menu do nothing; talk and Reply
+ * still work. The same again: unlocked. */
+static void test_lock(void)
+{
+    start();
+    in.back = in.menu = true;
+    run(OTC_UI_LOCK_MS - 100);
+    CHECK(!ui.locked);
+    run(200);
+    CHECK(ui.locked);
+    run(1000); /* still held: no second toggle */
+    CHECK(ui.locked);
+    in.back = in.menu = false;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(ui.screen, OTC_UI_HOME); /* letting go of Menu was not a tap */
+    dump("locked");
+
+    changed = 0;
+    turn(0, 3);
+    tap(&in.menu);
+    in.menu = true;
+    turn(1, 2);
+    in.menu = false;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(changed, 0);
+    CHECK_EQ(ui.screen, OTC_UI_HOME);
+    CHECK(strcmp(ui.notice, "Locked: Back+Menu") == 0);
+    tap(&in.key[2]);
+    run(500);
+    CHECK_EQ(out.talk_mask, 1u << 2);
+
+    in.back = in.menu = true;
+    run(OTC_UI_LOCK_MS + 100);
+    in.back = in.menu = false;
+    run(OTC_UI_TICK_MS);
+    CHECK(!ui.locked);
+    turn(0, 1);
+    CHECK(changed != 0);
+}
+
+/* Untouched for the dim time: dim, with the ready lights off. Anything wakes it. */
+static void test_dim(void)
+{
+    start();
+    run(3 * OTC_UI_DIM_STEP_MS - OTC_UI_SPLASH_MS - 500); /* counted from power-on */
+    CHECK(!out.dim);
+    CHECK(out.led[OTC_UI_LED_KEY1].r > 0);
+    run(600);
+    CHECK(out.dim);
+    CHECK_EQ(out.led[OTC_UI_LED_KEY1].r, 0);
+    turn(1, 1);
+    CHECK(!out.dim);
+    /* A call wakes it too. */
+    run(3 * OTC_UI_DIM_STEP_MS + 100);
+    CHECK(out.dim);
+    st.called = true;
+    run(OTC_UI_TICK_MS);
+    CHECK(!out.dim);
+    st.called = false;
+    /* "Never" never dims. */
+    otc_ui_set_value(&ui, OTC_UI_SET_DIM, 0);
+    run(10 * OTC_UI_DIM_STEP_MS);
+    CHECK(!out.dim);
+}
+
+/* The base says all talk off: latched keys close, a buzz, a notice. */
+static void test_talk_off(void)
+{
+    start();
+    tap(&in.key[0]);
+    tap(&in.key[3]);
+    run(500);
+    CHECK_EQ(out.talk_mask, 0x9);
+    otc_ui_talk_off(&ui);
+    int buzz = 0;
+    for (int i = 0; i < 25; i++) {
+        run(OTC_UI_TICK_MS);
+        buzz += out.motor;
+    }
+    CHECK_EQ(out.talk_mask, 0);
+    CHECK(buzz >= 5);
+    dump("talk off by base");
+}
+
+/* The start-up screen, the name, the talker and a weak signal. */
+static void test_screens(void)
+{
+    setup();
+    otc_fb_t fb;
+    snprintf(st.name, sizeof st.name, "DSM");
+    run(OTC_UI_TICK_MS);
+    otc_ui_draw(&ui, &fb);
+    dump("start-up");
+    CHECK(lit(&fb, 0, 22, OTC_FB_WIDTH, 16) > 50); /* the name, big */
+    run(OTC_UI_SPLASH_MS);
+    st.activity = 1u << 1;
+    st.talker[1] = 7;
+    run(OTC_UI_TICK_MS);
+    dump("named pack, pack 7 talking on key 2");
+    otc_ui_draw(&ui, &fb);
+    CHECK(lit(&fb, 0, 56, OTC_FB_WIDTH, 8) > 20);
+    st.signal = 1;
+    st.activity = 0;
+    st.hours_left = 7;
+    run(OTC_UI_TICK_MS);
+    dump("weak signal");
+    tap(&in.menu);
+    turn(0, OTC_UI_ITEMS);
+    tap(&in.func);
+    dump("info");
 }
 
 int main(void)
@@ -327,5 +478,10 @@ int main(void)
     test_call();
     test_lights();
     test_labels();
+    test_key_modes();
+    test_lock();
+    test_dim();
+    test_talk_off();
+    test_screens();
     return TEST_RESULT();
 }
