@@ -63,7 +63,7 @@ static void test_sizes_and_arguments(void)
     CHECK(otc_decoder_init(dec_mem[0], otc_decoder_size() - 1) < 0);
     CHECK(otc_encoder_init(NULL, sizeof enc_mem, &cfg) < 0);
     CHECK_EQ(otc_encoder_init(enc_mem, sizeof enc_mem, &cfg), 0);
-    cfg.bitrate = 26000; /* would need 65 bytes a frame */
+    cfg.bitrate = 26000; /* would need 65 bytes a frame, and a packet holds 60 */
     CHECK(otc_encoder_configure(enc_mem, &cfg) < 0);
     cfg.bitrate = 24000;
     cfg.complexity = 11;
@@ -224,7 +224,6 @@ int main(void)
     test_sizes_and_arguments();
     test_round_trip(24000, 60);
     test_round_trip(16000, 40);
-    test_round_trip(25600, 64);
     /* The beltpack's settings, and wideband as the server can afford to encode it. Not
      * 20000 b/s, or wideband below complexity 2: Opus then leaves the recovery copy out or
      * narrows the band (docs/ARCHITECTURE.md, "Codec settings"). */

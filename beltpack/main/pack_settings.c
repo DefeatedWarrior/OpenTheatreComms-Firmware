@@ -20,7 +20,7 @@ static const otc_setting_def_t DEFS[PS_COUNT] = {
     [PS_BOOST_JACK] = {"boost_jack", 0, 24, 8, NULL, 0, "3.5 mm mic digital boost before the limiter, dB (20 made word tails gritty)"},
     [PS_VOLUME] = {"vol", -57, 6, -10, NULL, 0, "earpiece volume, dB"},
     [PS_SIDETONE] = {"side", 0, 8, 4, NULL, 0, "sidetone: 0 = off, 1..8 = -15..+6 dB"},
-    [PS_BITRATE] = {"rate", 6000, 25600, 24000, NULL, 0, "Opus bit rate, b/s (below 24000 narrows the band)"},
+    [PS_BITRATE] = {"rate", 6000, 24000, 24000, NULL, 0, "Opus bit rate, b/s (below 24000 narrows the band)"},
     /* Complexity 2, variable rate, audio to 8 kHz, with the loss-recovery copy: Opus only
      * sends that copy in wideband from complexity 2. Real speech on the first beltpack: 56 %
      * of the frame on average, a rare frame just over (absorbed by the I2S buffers; counted

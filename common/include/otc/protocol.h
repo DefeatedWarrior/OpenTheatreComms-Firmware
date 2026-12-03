@@ -31,14 +31,17 @@ extern "C" {
 #define OTC_UID_BYTES 6u        /* a pack's permanent ID (its MAC address) */
 #define OTC_KEY_BYTES 16u       /* shared network key */
 
-/* Sizes. A slot is timed for the largest packet, so these are hard limits. An uplink or
- * downlink is capped at OTC_PKT_MAX_BYTES in all: header, control block and audio together.
+/* Sizes. A slot is timed for the largest packet, so these are hard limits. On air an uplink
+ * or downlink is at most OTC_PKT_MAX_BYTES: header, control block, audio and the 4-byte
+ * authentication tag (crypto.h) together, so before sealing it is at most OTC_PKT_PLAIN_MAX.
  * Audio alone fills it; a control block that does not fit beside a frame's audio replaces
  * that frame's audio (the codec's loss recovery covers it). 72 bytes take 342 us on air
- * (otc_airtime_us). */
+ * (otc_airtime_us). Beacons carry the tag too. */
 #define OTC_HDR_BYTES 8u
+#define OTC_TAG_BYTES 4u
 #define OTC_PKT_MAX_BYTES 72u
-#define OTC_AUDIO_MAX_BYTES (OTC_PKT_MAX_BYTES - OTC_HDR_BYTES) /* one Opus frame: 24 kb/s is 60 */
+#define OTC_PKT_PLAIN_MAX (OTC_PKT_MAX_BYTES - OTC_TAG_BYTES)
+#define OTC_AUDIO_MAX_BYTES (OTC_PKT_PLAIN_MAX - OTC_HDR_BYTES) /* one Opus frame: 24 kb/s is 60 */
 #define OTC_CTRL_MAX_BYTES 24u  /* control block on the wire: length, type, payload */
 #define OTC_CTRL_PAYLOAD_MAX (OTC_CTRL_MAX_BYTES - 2u)
 #define OTC_BEACON_FIXED_BYTES 15u

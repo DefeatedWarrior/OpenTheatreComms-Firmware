@@ -34,7 +34,7 @@ static void test_uplink(void)
     const uint8_t ctrl[] = {0xAA, 0xBB};
     const uint8_t audio[] = {1, 2, 3};
     otc_uplink_t u = sample_uplink(ctrl, audio);
-    uint8_t buf[OTC_PKT_MAX_BYTES];
+    uint8_t buf[OTC_PKT_PLAIN_MAX];
 
     /* The exact bytes on the air. The Go server's tests use the same vector. */
     static const uint8_t golden[] = {0x4A, 0x03, 0x34, 0x12, 0x25, 0xD7, 0x19, 0x27,
@@ -85,18 +85,18 @@ static void test_uplink(void)
     u.has_ctrl = false;
     u.audio_len = OTC_AUDIO_MAX_BYTES;
     n = otc_uplink_encode(buf, sizeof buf, &u);
-    CHECK_EQ(n, OTC_PKT_MAX_BYTES);
+    CHECK_EQ(n, OTC_PKT_PLAIN_MAX);
     CHECK(otc_uplink_decode(&d, buf, n));
     CHECK_EQ(d.audio_len, OTC_AUDIO_MAX_BYTES);
-    CHECK_EQ(otc_uplink_encode(buf, OTC_PKT_MAX_BYTES - 1, &u), 0);
+    CHECK_EQ(otc_uplink_encode(buf, OTC_PKT_PLAIN_MAX - 1, &u), 0);
     u.has_ctrl = true;
     u.ctrl.len = OTC_CTRL_PAYLOAD_MAX;
-    u.audio_len = OTC_PKT_MAX_BYTES - OTC_HDR_BYTES - OTC_CTRL_MAX_BYTES;
+    u.audio_len = OTC_PKT_PLAIN_MAX - OTC_HDR_BYTES - OTC_CTRL_MAX_BYTES;
     n = otc_uplink_encode(buf, sizeof buf, &u);
-    CHECK_EQ(n, OTC_PKT_MAX_BYTES);
+    CHECK_EQ(n, OTC_PKT_PLAIN_MAX);
     CHECK(otc_uplink_decode(&d, buf, n));
     CHECK_EQ(d.ctrl.len, OTC_CTRL_PAYLOAD_MAX);
-    CHECK_EQ(d.audio_len, OTC_PKT_MAX_BYTES - OTC_HDR_BYTES - OTC_CTRL_MAX_BYTES);
+    CHECK_EQ(d.audio_len, OTC_PKT_PLAIN_MAX - OTC_HDR_BYTES - OTC_CTRL_MAX_BYTES);
     u.audio_len++;
     CHECK_EQ(otc_uplink_encode(buf, sizeof buf, &u), 0);
 }
@@ -105,7 +105,7 @@ static void test_uplink_rejects(void)
 {
     const uint8_t ctrl[] = {0xAA, 0xBB};
     const uint8_t audio[OTC_AUDIO_MAX_BYTES + 1] = {0};
-    uint8_t buf[OTC_PKT_MAX_BYTES + 8];
+    uint8_t buf[OTC_PKT_PLAIN_MAX + 8];
     otc_uplink_t u;
     otc_uplink_t d;
 
@@ -142,7 +142,7 @@ static void test_uplink_rejects(void)
     CHECK(!otc_uplink_decode(&d, buf, OTC_HDR_BYTES + 2)); /* control block cut short */
     CHECK(!otc_downlink_decode(&(otc_downlink_t){0}, buf, n)); /* wrong type */
 
-    uint8_t bad[OTC_PKT_MAX_BYTES];
+    uint8_t bad[OTC_PKT_PLAIN_MAX];
     memcpy(bad, buf, n);
     bad[0] |= 0x4; /* says "no audio" but audio follows */
     CHECK(!otc_uplink_decode(&d, bad, n));
@@ -178,7 +178,7 @@ static void test_downlink(void)
         .ctrl_seq = 0,
         .ctrl_ack = 2,
     };
-    uint8_t buf[OTC_PKT_MAX_BYTES];
+    uint8_t buf[OTC_PKT_PLAIN_MAX];
     static const uint8_t golden[] = {0x56, 0x03, 0x34, 0x12, 0x07, 0x49, 0x0C, 0x02};
     size_t n = otc_downlink_encode(buf, sizeof buf, &dl);
     CHECK_EQ(n, sizeof golden);
@@ -199,7 +199,7 @@ static void test_downlink(void)
 
     /* A control block and as much audio as fits beside it. */
     const uint8_t ctrl[] = {1, 2, 3, 4, 5};
-    const uint8_t audio[OTC_PKT_MAX_BYTES - OTC_HDR_BYTES - 2 - sizeof ctrl] = {9, 8, 7};
+    const uint8_t audio[OTC_PKT_PLAIN_MAX - OTC_HDR_BYTES - 2 - sizeof ctrl] = {9, 8, 7};
     dl.audio = audio;
     dl.audio_len = sizeof audio;
     dl.has_ctrl = true;
@@ -216,7 +216,7 @@ static void test_downlink(void)
     CHECK(memcmp(d.audio, audio, sizeof audio) == 0);
     /* One byte more is over the packet cap, even with room in the buffer: the link then
      * sends the control block without the audio. */
-    uint8_t roomy[OTC_PKT_MAX_BYTES + 8];
+    uint8_t roomy[OTC_PKT_PLAIN_MAX + 8];
     const uint8_t more[sizeof audio + 1] = {0};
     dl.audio = more;
     dl.audio_len = sizeof more;

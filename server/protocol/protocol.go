@@ -23,8 +23,10 @@ const (
 	KeyBytes  = 16
 
 	HdrBytes         = 8
-	PktMaxBytes      = 72 // header, control block and audio together
-	AudioMaxBytes    = PktMaxBytes - HdrBytes
+	PktMaxBytes      = 72 // on air: header, control block, audio and the tag together
+	TagBytes         = 4  // authentication tag (crypto.go)
+	PlainMaxBytes    = PktMaxBytes - TagBytes
+	AudioMaxBytes    = PlainMaxBytes - HdrBytes
 	CtrlMaxBytes     = 24
 	CtrlPayloadMax   = CtrlMaxBytes - 2
 	BeaconFixedBytes = 15
@@ -110,12 +112,12 @@ func ctrlGet(b []byte) (*Ctrl, int, error) {
 
 // audioPkt is the part of the uplink and downlink that is laid out the same way.
 type audioPkt struct {
-	packID                         uint8
-	seq                            uint16
-	b4, b5                         uint8
-	loss, rssi, ctrlSeq, ctrlAck   uint8
-	ctrl                           *Ctrl
-	audio                          []byte
+	packID                       uint8
+	seq                          uint16
+	b4, b5                       uint8
+	loss, rssi, ctrlSeq, ctrlAck uint8
+	ctrl                         *Ctrl
+	audio                        []byte
 }
 
 func (p *audioPkt) encode(typ, flags uint8) ([]byte, error) {
@@ -127,7 +129,7 @@ func (p *audioPkt) encode(typ, flags uint8) ([]byte, error) {
 	if p.ctrl != nil {
 		total += 2 + len(p.ctrl.Data)
 	}
-	if total > PktMaxBytes {
+	if total > PlainMaxBytes {
 		return nil, ErrInvalid // a control block that does not fit beside the audio replaces it
 	}
 	if p.ctrl != nil {
@@ -136,7 +138,7 @@ func (p *audioPkt) encode(typ, flags uint8) ([]byte, error) {
 	if len(p.audio) == 0 {
 		flags |= flagDTX
 	}
-	out := make([]byte, HdrBytes, PktMaxBytes)
+	out := make([]byte, HdrBytes, PlainMaxBytes)
 	out[0] = typ<<4 | flags
 	out[1] = p.packID
 	binary.LittleEndian.PutUint16(out[2:], p.seq)
@@ -151,7 +153,7 @@ func (p *audioPkt) encode(typ, flags uint8) ([]byte, error) {
 }
 
 func decodeAudioPkt(b []byte, typ uint8) (*audioPkt, uint8, error) {
-	if len(b) < HdrBytes || len(b) > PktMaxBytes || b[0]>>4 != typ || !packIDOK(b[1]) {
+	if len(b) < HdrBytes || len(b) > PlainMaxBytes || b[0]>>4 != typ || !packIDOK(b[1]) {
 		return nil, 0, ErrInvalid
 	}
 	flags := b[0] & 0x0f

@@ -71,7 +71,7 @@ static otc_codec_config_t codec_config(void)
         .expected_loss_pct = 10,
         .vbr = settings.vbr != 0,
         .audio_hz = settings.band,
-        .max_bytes = OTC_CODEC_MAX_BYTES, /* the radio slot holds a 64-byte frame */
+        .max_bytes = OTC_CODEC_MAX_BYTES, /* a radio packet holds a 60-byte frame */
     };
     return cfg;
 }

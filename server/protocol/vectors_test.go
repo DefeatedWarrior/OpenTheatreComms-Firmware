@@ -309,3 +309,52 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+func TestSessionKeyVectors(t *testing.T) {
+	for _, l := range testvec.Load(t, vectors, "session") {
+		var net [KeyBytes]byte
+		copy(net[:], l.Hex("net"))
+		got := SessionKey(&net, uid6(t, l), uint32(l.Int("nonce")), uint32(l.Int("frame")), uint8(l.Int("pack_id")))
+		if !bytes.Equal(got[:], l.Hex("key")) {
+			t.Errorf("%v: session key %x", l, got)
+		}
+	}
+}
+
+func TestSealVectors(t *testing.T) {
+	for _, l := range testvec.Load(t, vectors, "seal") {
+		ctx := PktCtx{Dir: uint8(l.Int("dir")), PackID: uint8(l.Int("pack_id")), Frame: uint32(l.Int("frame")),
+			NetID: uint16(l.Int("net_id")), CellID: uint8(l.Int("cell_id"))}
+		key := key16(t, l)
+		got, err := Seal(key, ctx, l.Hex("plain"))
+		if err != nil || !bytes.Equal(got, l.Hex("bytes")) {
+			t.Fatalf("%v: sealed %x, %v", l, got, err)
+		}
+		plain, err := Open(key, ctx, got)
+		if err != nil || !bytes.Equal(plain, l.Hex("plain")) {
+			t.Fatalf("%v: opened %x, %v", l, plain, err)
+		}
+		bad := append([]byte(nil), got...)
+		bad[len(bad)/2] ^= 1
+		if _, err := Open(key, ctx, bad); err == nil {
+			t.Errorf("%v: a changed packet was accepted", l)
+		}
+		ctx.Frame++
+		if _, err := Open(key, ctx, got); err == nil {
+			t.Errorf("%v: accepted in another frame", l)
+		}
+	}
+}
+
+func TestBeaconSealVectors(t *testing.T) {
+	for _, l := range testvec.Load(t, vectors, "bcnseal") {
+		key := key16(t, l)
+		got := SealBeacon(key, l.Hex("plain"))
+		if !bytes.Equal(got, l.Hex("bytes")) {
+			t.Fatalf("%v: sealed %x", l, got)
+		}
+		if plain, err := OpenBeacon(key, got); err != nil || !bytes.Equal(plain, l.Hex("plain")) {
+			t.Fatalf("%v: opened %x, %v", l, plain, err)
+		}
+	}
+}

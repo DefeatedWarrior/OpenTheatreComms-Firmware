@@ -5,8 +5,8 @@
 #include "otc/frame.h"
 #include "otc/mac.h"
 
-/* Every packet goes through buffers of OTC_PKT_MAX_BYTES, beacons included. */
-_Static_assert(OTC_BEACON_MAX_BYTES <= OTC_PKT_MAX_BYTES, "a beacon must fit a packet buffer");
+/* Every packet goes through buffers of OTC_PKT_MAX_BYTES, beacons (with their tag) included. */
+_Static_assert(OTC_BEACON_MAX_BYTES + OTC_TAG_BYTES <= OTC_PKT_MAX_BYTES, "a beacon must fit a packet buffer");
 _Static_assert(OTC_JOIN_REQ_BYTES <= OTC_PKT_MAX_BYTES, "a join request must fit a packet buffer");
 
 /* Flag bits in the low nibble of byte 0. */
@@ -130,7 +130,7 @@ static size_t audio_pkt_encode(uint8_t *out, size_t cap, uint8_t type, uint8_t f
         return 0;
     }
     size_t total = OTC_HDR_BYTES + (p->has_ctrl ? ctrl_wire_len(&p->ctrl) : 0u) + p->audio_len;
-    if (total > cap || total > OTC_PKT_MAX_BYTES) {
+    if (total > cap || total > OTC_PKT_PLAIN_MAX) {
         return 0;
     }
     if (p->has_ctrl) {
@@ -160,7 +160,7 @@ static size_t audio_pkt_encode(uint8_t *out, size_t cap, uint8_t type, uint8_t f
 static bool audio_pkt_decode(audio_pkt_t *p, uint8_t type, uint8_t *flags, const uint8_t *in,
                              size_t len)
 {
-    if (in == NULL || len < OTC_HDR_BYTES || len > OTC_PKT_MAX_BYTES || (in[0] >> 4) != type) {
+    if (in == NULL || len < OTC_HDR_BYTES || len > OTC_PKT_PLAIN_MAX || (in[0] >> 4) != type) {
         return false;
     }
     *flags = in[0] & 0x0fu;

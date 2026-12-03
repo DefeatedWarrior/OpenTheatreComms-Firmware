@@ -11,7 +11,7 @@ static bool exchange(otc_ctrl_t *from, otc_ctrl_t *to, bool lost, uint8_t *out_t
 {
     otc_uplink_t u = {.pack_id = 1};
     u.has_ctrl = otc_ctrl_on_tx(from, &u.ctrl_seq, &u.ctrl_ack, &u.ctrl);
-    uint8_t buf[OTC_PKT_MAX_BYTES];
+    uint8_t buf[OTC_PKT_PLAIN_MAX];
     size_t n = otc_uplink_encode(buf, sizeof buf, &u);
     CHECK(n > 0);
     if (lost) {

@@ -19,14 +19,14 @@ extern "C" {
 
 #define OTC_CODEC_SAMPLE_RATE 16000
 #define OTC_CODEC_FRAME_SAMPLES 320 /* 20 ms */
-#define OTC_CODEC_MAX_BYTES 64      /* the most one encoded frame may take in a packet */
+#define OTC_CODEC_MAX_BYTES 60      /* the most one encoded frame may take in a packet */
 
 /* Room for one encoder / decoder state. Checked at init; the unit tests print the real sizes. */
 #define OTC_ENCODER_BYTES 16384
 #define OTC_DECODER_BYTES 19456
 
 typedef struct {
-    int bitrate;           /* bits per second, 6000..25600 (25600 = 64 bytes per frame) */
+    int bitrate;           /* bits per second, 6000..24000 (24000 = 60 bytes per frame) */
     int complexity;        /* 0 (least CPU) .. 10 (best quality) */
     bool fec;              /* carry a low-rate copy of the previous frame in each packet */
     int expected_loss_pct; /* tells the encoder how much to spend on that copy, 0..100 */
