@@ -94,9 +94,11 @@ static void print_stats(const audio_stats_t *s)
            "%.1f %% worst\n",
            (unsigned long)s->frames, enc, (unsigned long)s->encode_us_max, dec, (unsigned long)s->decode_us_max,
            (enc + dec) / 200.0, (s->encode_us_max + s->decode_us_max) / 200.0);
-    printf("mic %.1f dBFS rms, %.1f dBFS peak | %lu bytes a frame | lost %lu, recovered %lu, concealed %lu\n",
+    printf("mic %.1f dBFS rms, %.1f dBFS peak, %lu samples at full scale, %lu jumps | %lu bytes a frame | "
+           "lost %lu, recovered %lu, concealed %lu\n",
            dbfs((double)s->mic_square_sum / ((double)s->frames * 320.0)),
-           dbfs((double)s->mic_peak * (double)s->mic_peak), (unsigned long)s->bytes_per_frame,
+           dbfs((double)s->mic_peak * (double)s->mic_peak), (unsigned long)s->mic_full,
+           (unsigned long)s->mic_jumps, (unsigned long)s->bytes_per_frame,
            (unsigned long)s->dropped, (unsigned long)s->recovered, (unsigned long)s->concealed);
     printf("longest frame period %lu us (20000 expected) | I2S errors %lu | audio stack free %lu bytes | "
            "jack sense %d mV | frames from the radio %lu\n",

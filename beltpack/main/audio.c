@@ -274,12 +274,18 @@ static void audio_task(void *arg)
         int channel = settings.headset ? 1 : 0;
         int32_t peak = 0;
         uint64_t square_sum = 0;
+        static int16_t prev;
         for (int i = 0; i < N; i++) {
             int16_t s = rx[2 * i + channel];
             mic[i] = s;
             int32_t a = s < 0 ? -(int32_t)s : s;
             peak = a > peak ? a : peak;
             square_sum += (uint64_t)((int32_t)s * s);
+            frame.mic_full += a >= 32000;
+            /* Speech filtered to 8 kHz cannot step half of full scale in one 62.5 us sample. */
+            int32_t step = (int32_t)s - prev;
+            frame.mic_jumps += step > 16384 || step < -16384;
+            prev = s;
         }
 
         switch (settings.loop) {
@@ -328,6 +334,8 @@ static void audio_task(void *arg)
             stats.mic_peak = peak;
         }
         stats.mic_square_sum += square_sum;
+        stats.mic_full += frame.mic_full;
+        stats.mic_jumps += frame.mic_jumps;
         stats.stack_free = stack_free;
         if (frame.bytes_per_frame) {
             stats.bytes_per_frame = frame.bytes_per_frame;

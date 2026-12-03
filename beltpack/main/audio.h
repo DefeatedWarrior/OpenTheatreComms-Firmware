@@ -54,6 +54,8 @@ typedef struct {
     uint32_t i2s_errors;
     int32_t mic_peak;         /* largest sample magnitude */
     uint64_t mic_square_sum;  /* for the RMS level */
+    uint32_t mic_full;        /* samples at or near full scale (clipping) */
+    uint32_t mic_jumps;       /* sample-to-sample steps too big for real sound (corrupt samples) */
     uint32_t stack_free;      /* least free stack the audio task has had, bytes */
     uint32_t bytes_per_frame; /* size of the last encoded frame */
     uint32_t from_radio;      /* downlink frames handed over by the radio task */

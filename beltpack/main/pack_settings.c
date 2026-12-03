@@ -13,7 +13,7 @@ static const int32_t BANDS[] = {4000, 6000, 8000};
 static const otc_setting_def_t DEFS[PS_COUNT] = {
     [PS_HEADSET] = {"headset", 0, 2, PS_HEADSET_AUTO, NULL, 0, "0 = by jack sense, 1 = XLR, 2 = 3.5 mm"},
     [PS_GAIN_XLR] = {"gain_xlr", -12, 55, 44, NULL, 0, "XLR headset mic gain, dB (dynamic mic)"},
-    [PS_GAIN_JACK] = {"gain_jack", -12, 55, 20, NULL, 0, "3.5 mm headset mic gain, dB (electret mic; 30 clipped speech)"},
+    [PS_GAIN_JACK] = {"gain_jack", -12, 55, 8, NULL, 0, "3.5 mm headset mic gain, dB (electret mic; 20 clipped the ADC)"},
     [PS_VOLUME] = {"vol", -57, 6, -10, NULL, 0, "earpiece volume, dB"},
     [PS_SIDETONE] = {"side", 0, 8, 4, NULL, 0, "sidetone: 0 = off, 1..8 = -15..+6 dB"},
     [PS_BITRATE] = {"rate", 6000, 25600, 24000, NULL, 0, "Opus bit rate, b/s (below 24000 narrows the band)"},

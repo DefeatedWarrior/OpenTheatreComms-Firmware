@@ -265,9 +265,12 @@ addresses, and the netlist confirms them.
     no downlink lost and every played frame from the radio. The virtual base sends nothing on air, so 2.6 Mb/s on a
     real link is still to be tried with two packs (BRINGUP.md, "Milestone 2 on two beltpacks").
 
-- **2026-12-03. 3.5 mm mic gain default 20 dB** (was 30; Will's choice). At 30 dB speech on the first beltpack's
-  headset averaged -17.7 dBFS and peaked at full scale. At 20 dB: -24.1 dBFS average, but the peak still touched full
-  scale once in 20 s, so a loud burst or a knock on the mic still clips. A stored `gain_jack` overrides the default.
+- **2026-12-03. 3.5 mm mic gain default 8 dB** (was 30). At 30 and 20 dB the digital path sounded crunchy to Will in
+  every loop (no Opus, Opus, radio) while the codec chip's analogue sidetone was clean: speech overloaded the chip's ADC
+  (peaks at full scale), which the analogue path never passes through. At 8 dB speech averaged -29.8 dBFS and peaked
+  at -8.9 dBFS, no samples at full scale, no corrupt samples, and Will heard it clean. `stats` now counts samples at
+  full scale and impossible sample-to-sample jumps, to tell clipping from a digital fault. A stored `gain_jack`
+  overrides the default. A soft limiter before the encoder would let the gain go back up; not done yet.
 
 ## 4. Waiting on Will
 
