@@ -222,6 +222,12 @@ addresses, and the netlist confirms them.
   beltpack acting as a base (`radio base`) for testing two packs over the air before the base firmware exists. The
   virtual base is portable C in `common/`, so the Mac tests run it too.
 
+- **2026-12-03. The OLED panel's charge pump:** on the first beltpack the panel answered at 0x3D but stayed dark, with
+  3 V on VCC_OLED (tail pin 3) where the pump should make 7 to 8 V. It lit once the SSD1306/SSD1309 pump command
+  (0x8D 0x14) was sent as well as the SH1106 one (0xAD 0x8B). So this panel's controller is SSD130x-compatible, whatever
+  it was sold as. The driver sends both; an SH1106 ignores the other one. Still to check: the column offset (an SSD130x
+  has 128 columns, not 132).
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

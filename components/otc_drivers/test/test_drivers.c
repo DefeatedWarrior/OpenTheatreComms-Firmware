@@ -284,11 +284,13 @@ static void test_sh1106(void)
     CHECK_EQ(w[0], 0x00); /* a command stream */
     CHECK_EQ(w[1], 0xAE); /* display off first */
     /* The charge pump must be switched on: the panel has no other high-voltage supply. */
-    bool pump = false;
+    bool pump = false, pump_ssd = false;
     for (size_t i = 1; i + 1 < len; i++) {
         pump |= w[i] == 0xAD && w[i + 1] == 0x8B;
+        pump_ssd |= w[i] == 0x8D && w[i + 1] == 0x14; /* and for SSD130x panels sold as SH1106 */
     }
     CHECK(pump);
+    CHECK(pump_ssd);
     /* Then 8 pages of blanking across all 132 columns, then display on. */
     w = fake_write(&fbus, 1, &addr, &len);
     CHECK(w != NULL && len == 4 && w[1] == 0xB0 && w[2] == 0x00 && w[3] == 0x10);

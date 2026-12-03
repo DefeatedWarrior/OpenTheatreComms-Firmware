@@ -8,7 +8,7 @@
 
 static int commands(otc_sh1106_t *dev, const uint8_t *cmds, size_t n)
 {
-    uint8_t w[1 + 24];
+    uint8_t w[1 + 32];
     if (n > sizeof w - 1u) {
         return OTC_ERR_ARG;
     }
@@ -47,6 +47,10 @@ int otc_sh1106_init(otc_sh1106_t *dev, const otc_i2c_t *bus, const otc_sh1106_co
         0x40,       /* start at row 0 */
         0xAD, 0x8B, /* internal charge pump on */
         0x32,       /* pump voltage 8.0 V (the reset value) */
+        /* The same for SSD1306/SSD1309 controllers, which many "SH1106" panels really carry.
+         * An SH1106 ignores 0x8D and reads 0x14 as a column address, set again before any
+         * data. Being tried on the first beltpack, whose panel's pump did not start. */
+        0x8D, 0x14,
         (uint8_t)(cfg->flip ? 0xA0 : 0xA1), /* column order */
         (uint8_t)(cfg->flip ? 0xC0 : 0xC8), /* row order */
         0xDA, 0x12, /* row wiring: alternating, as on every 128x64 panel */
