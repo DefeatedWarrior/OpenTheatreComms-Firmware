@@ -9,8 +9,8 @@ const otc_ui_item_t otc_ui_items[OTC_UI_ITEMS] = {
     {"Volume", OTC_UI_SET_VOLUME},     {"Sidetone", OTC_UI_SET_SIDETONE}, {"Headset", OTC_UI_SET_HEADSET},
     {"Mic boost", OTC_UI_SET_BOOST},   {"Brightness", OTC_UI_SET_BRIGHT}, {"Dim after", OTC_UI_SET_DIM},
     {"Key 1 mode", OTC_UI_SET_MODE1}, {"Key 2 mode", OTC_UI_SET_MODE2}, {"Key 3 mode", OTC_UI_SET_MODE3},
-    {"Key 4 mode", OTC_UI_SET_MODE4}, {"Info", OTC_UI_PAGE_INFO}, {"Setup mode", OTC_UI_PAGE_SETUP},
-    {"Factory reset", OTC_UI_PAGE_RESET},
+    {"Key 4 mode", OTC_UI_SET_MODE4}, {"Info", OTC_UI_PAGE_INFO}, {"Pair to base", OTC_UI_PAGE_PAIR},
+    {"Setup mode", OTC_UI_PAGE_SETUP}, {"Factory reset", OTC_UI_PAGE_RESET},
 };
 
 static int32_t clamp(int32_t v, int32_t lo, int32_t hi)
@@ -201,7 +201,10 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
         } else if (pos >= ui->menu_top + OTC_UI_MENU_ROWS) {
             ui->menu_top = (uint8_t)(pos - OTC_UI_MENU_ROWS + 1);
         }
-        if (func) {
+        if (func && otc_ui_items[pos].setting == OTC_UI_PAGE_PAIR) {
+            close_menu(ui);
+            ui->action = OTC_UI_ACTION_PAIR;
+        } else if (func) {
             ui->screen = OTC_UI_EDIT;
             ui->fn_armed = false; /* the press that opened a confirm page does not count */
         } else if (back) {

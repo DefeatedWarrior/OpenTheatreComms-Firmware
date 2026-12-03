@@ -11,6 +11,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -19,6 +20,7 @@
 #include "otc/esp_frame_timer.h"
 #include "otc/esp_radio_hal.h"
 #include "otc/hop.h"
+#include "otc/pair.h"
 #include "otc/radio.h"
 #include "otc/vbase.h"
 
@@ -51,13 +53,23 @@
 static StackType_t task_stack[RADIO_STACK_BYTES / sizeof(StackType_t)];
 static StaticTask_t task_tcb;
 
-typedef enum { CMD_BACKEND, CMD_TALK, CMD_KEYS, CMD_BATTERY, CMD_LEVELS, CMD_SAY } radio_cmd_kind_t;
+typedef enum {
+    CMD_BACKEND,
+    CMD_TALK,
+    CMD_KEYS,
+    CMD_BATTERY,
+    CMD_LEVELS,
+    CMD_SAY,
+    CMD_PAIR,      /* a: 1 start with the public key in data, 0 stop */
+    CMD_PAIR_OPEN, /* virtual or test base: pairing mode for a frames (0 closes), its name in data */
+} radio_cmd_kind_t;
 typedef struct {
     radio_cmd_kind_t kind;
     int32_t a, b, c;
     uint8_t type, len; /* CMD_SAY: a control message for the virtual or test base to send */
-    uint8_t data[OTC_NAME_MAX_BYTES];
+    uint8_t data[OTC_PAIR_PUB_BYTES];
 } radio_cmd_t;
+_Static_assert(OTC_NAME_MAX_BYTES <= OTC_PAIR_PUB_BYTES, "a name fits a command");
 static StaticQueue_t cmd_storage;
 #define CMD_QUEUE 8
 static uint8_t cmd_buffer[CMD_QUEUE * sizeof(radio_cmd_t)];
@@ -317,10 +329,92 @@ static void v_on_join(void *ctx, uint8_t slot, uint8_t pack_id, const uint8_t ui
 
 static radio_backend_t backend; /* defined with the task below */
 
+/* Pairing for the virtual and test base (a test aid). The radio task hands the pack's public
+ * key over (v_on_pair_request), a worker on core 0 below everything else does the X25519,
+ * prints the code and leaves the answer for the radio task to give the cell (base_extras).
+ * One pack at a time. The worker and its stack are made on first use: never in a show. */
+typedef enum { PJ_IDLE, PJ_KEYS, PJ_ASKED, PJ_READY } pair_job_state_t;
+static struct {
+    volatile pair_job_state_t state;
+    TaskHandle_t task;
+    uint32_t frames; /* PJ_KEYS: how long to open for, once the key pair is made */
+    uint8_t slot, uid[OTC_UID_BYTES], pack_pub[OTC_PAIR_PUB_BYTES];
+    uint8_t priv[OTC_X25519_BYTES], pub[OTC_X25519_BYTES]; /* this window's key pair */
+    uint8_t answer[OTC_PAIR_ANSWER_LEN];
+} pj;
+
+
+static void pair_worker(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (pj.state == PJ_KEYS) {
+            esp_fill_random(pj.priv, sizeof pj.priv);
+            int64_t t0 = esp_timer_get_time();
+            otc_x25519_public(pj.pub, pj.priv);
+            printf("pairing: key pair made in %lld ms\n", (long long)(esp_timer_get_time() - t0) / 1000);
+            pj.state = PJ_IDLE;
+            radio_cmd_t cmd = {.kind = CMD_PAIR_OPEN, .a = (int32_t)pj.frames};
+            const char *name = backend == RADIO_BACKEND_VIRTUAL ? "Virtual" : device_name();
+            cmd.len = (uint8_t)strnlen(name[0] ? name : "Test base", OTC_NAME_MAX_BYTES);
+            memcpy(cmd.data, name[0] ? name : "Test base", cmd.len);
+            if (xQueueSend(cmd_queue, &cmd, pdMS_TO_TICKS(500)) != pdTRUE) {
+                printf("pairing: radio busy, try again\n");
+            }
+            continue;
+        }
+        if (pj.state != PJ_ASKED) {
+            continue;
+        }
+        uint8_t shared[OTC_X25519_BYTES], pair_key[OTC_KEY_BYTES], net_key[OTC_KEY_BYTES];
+        uint16_t code, net_id;
+        int64_t t0 = esp_timer_get_time();
+        otc_x25519(shared, pj.priv, pj.pack_pub);
+        bool ok = otc_pair_derive(shared, pj.pub, pj.pack_pub, pair_key, &code);
+        int64_t ms = (esp_timer_get_time() - t0) / 1000;
+        device_net(&net_id, net_key); /* the network this base serves */
+        if (ok) {
+            otc_pair_answer_make(pj.answer, pj.pub, pair_key, net_key, net_id, pj.uid);
+        }
+        memset(shared, 0, sizeof shared);
+        memset(pair_key, 0, sizeof pair_key);
+        memset(net_key, 0, sizeof net_key);
+        if (!ok) {
+            printf("pairing: pack %02x%02x%02x sent a bad key; ignored\n", pj.uid[3], pj.uid[4], pj.uid[5]);
+            pj.state = PJ_IDLE;
+            continue;
+        }
+        printf("\npairing: pack %02x:%02x:%02x:%02x:%02x:%02x shows code %04u? (worked out in %lld ms)\n", pj.uid[0],
+               pj.uid[1], pj.uid[2], pj.uid[3], pj.uid[4], pj.uid[5], code, (long long)ms);
+        pj.state = PJ_READY;
+    }
+}
+
+/* Radio task: a pack in a pairing slot sent its key. */
+static void v_on_pair_request(void *ctx, uint8_t slot, uint8_t pack_id, const uint8_t uid[OTC_UID_BYTES],
+                              const uint8_t pub[OTC_PAIR_PUB_BYTES])
+{
+    (void)ctx;
+    (void)pack_id;
+    if (pj.state != PJ_IDLE || pj.task == NULL) {
+        return; /* busy with another: this one's slot runs out and it tries again */
+    }
+    pj.slot = slot;
+    memcpy(pj.uid, uid, OTC_UID_BYTES);
+    memcpy(pj.pack_pub, pub, OTC_PAIR_PUB_BYTES);
+    pj.state = PJ_ASKED;
+    xTaskNotifyGive(pj.task);
+}
+
 /* Between radio operations: the virtual or test base's own control messages to the pack
  * (the first pack, for the test base). Retried until the link takes them. */
 static void base_extras(void)
 {
+    if (pj.state == PJ_READY) {
+        otc_cell_pair_answer(&v.cell, pj.slot, pj.answer); /* false if the pack gave up: fine */
+        pj.state = PJ_IDLE;
+    }
     uint8_t pid = backend == RADIO_BACKEND_VIRTUAL ? plink.pack_id : v.pack_id[0];
     if (pid == OTC_PACK_ID_NONE) {
         return;
@@ -343,7 +437,8 @@ static void cell_start(uint32_t start_us)
     const otc_cell_hooks_t hooks = {.on_uplink = v_on_uplink,
                                     .on_uplink_lost = v_on_uplink_lost,
                                     .fill_downlink = v_fill_downlink,
-                                    .on_join = v_on_join};
+                                    .on_join = v_on_join,
+                                    .on_pair_request = v_on_pair_request};
     otc_cell_init(&v.cell, &cfg, &hooks, start_us, esp_random() & 0xffffff);
 }
 
@@ -446,6 +541,14 @@ static void hook_on_ctrl(void *ctx, const otc_ctrl_block_t *b)
     }
 }
 
+static void hook_on_pair_answer(void *ctx, uint16_t net_id, const uint8_t answer[OTC_PAIR_ANSWER_LEN])
+{
+    (void)ctx;
+    status.pair_net_id = net_id;
+    memcpy(status.pair_answer, answer, OTC_PAIR_ANSWER_LEN);
+    status.pair_answers++;
+}
+
 static uint32_t hook_random(void *ctx)
 {
     (void)ctx;
@@ -461,7 +564,8 @@ static void link_start(void)
                                          .on_downlink = hook_on_downlink,
                                          .on_downlink_lost = hook_on_downlink_lost,
                                          .on_ctrl = hook_on_ctrl,
-                                         .random = hook_random};
+                                         .random = hook_random,
+                                         .on_pair_answer = hook_on_pair_answer};
     otc_pack_link_init(&plink, &cfg, &hooks);
 }
 
@@ -516,6 +620,10 @@ static void publish(void)
     status.rssi_dbm[1] = (int16_t)(plink.ant_rssi_q4[1] / 16);
     status.loss = otc_pack_link_loss(&plink);
     status.link = plink.stats;
+    status.pairing = plink.pairing;
+    memcpy(status.pair_name, plink.pair_name, sizeof status.pair_name);
+    status.v_pair_open = (backend == RADIO_BACKEND_VIRTUAL || backend == RADIO_BACKEND_BASE) &&
+                         otc_cell_pair_is_open(&v.cell);
     status.stack_free = (uint32_t)uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
     taskENTER_CRITICAL(&status_lock);
     published = status;
@@ -570,6 +678,23 @@ static void handle(const radio_cmd_t *cmd)
         memcpy(v.say, cmd->data, sizeof v.say);
         v.say_pending = true;
         break;
+    case CMD_PAIR:
+        if (cmd->a) {
+            otc_pack_link_pair_start(&plink, cmd->data);
+        } else {
+            link_start(); /* afresh, on the network device_net() now gives */
+        }
+        break;
+    case CMD_PAIR_OPEN:
+        if (cmd->a > 0) {
+            char name[OTC_NAME_MAX_BYTES + 1];
+            memcpy(name, cmd->data, cmd->len);
+            name[cmd->len] = '\0';
+            otc_cell_pair_open(&v.cell, (uint32_t)cmd->a, name);
+        } else {
+            otc_cell_pair_close(&v.cell);
+        }
+        break;
     case CMD_LEVELS:
         for (int i = 0; i < 4; i++) {
             status.levels[i] = (uint8_t)((cmd->a >> (4 * i)) & 0x0f);
@@ -591,6 +716,8 @@ static void handle(const radio_cmd_t *cmd)
         status.talk_off_count = keep.talk_off_count;
         status.talk_off_keys = keep.talk_off_keys;
         levels_pending = true;
+        status.pair_answers = keep.pair_answers; /* compared by the UI task too */
+        pj.state = PJ_IDLE;
         backend = (radio_backend_t)cmd->a;
         if (lr_ok) {
             otc_radio_standby(&lr);
@@ -610,6 +737,7 @@ static void radio_task(void *arg)
     ESP_ERROR_CHECK(otc_esp_ftimer_start());
     role_start();
     bool told = false;
+    bool answered_seen = false;
     uint32_t ops = 0;
     for (;;) {
         radio_cmd_t cmd;
@@ -667,7 +795,8 @@ static void radio_task(void *arg)
         if (backend == RADIO_BACKEND_VIRTUAL) {
             base_extras();
         }
-        if (++ops % 16u == 0 || plink.state != status.state) {
+        if (++ops % 16u == 0 || plink.state != status.state || plink.pair_answered != answered_seen) {
+            answered_seen = plink.pair_answered;
             publish();
         }
     }
@@ -701,6 +830,18 @@ static bool send_cmd(radio_cmd_kind_t kind, int32_t a, int32_t b, int32_t c)
     /* The UI's updates never wait: it tries again next tick. */
     TickType_t wait = kind == CMD_BACKEND || kind == CMD_TALK ? pdMS_TO_TICKS(500) : 0;
     return cmd_queue != NULL && xQueueSend(cmd_queue, &cmd, wait) == pdTRUE;
+}
+
+bool radio_pair_start(const uint8_t pub[OTC_PAIR_PUB_BYTES])
+{
+    radio_cmd_t cmd = {.kind = CMD_PAIR, .a = 1};
+    memcpy(cmd.data, pub, OTC_PAIR_PUB_BYTES);
+    return cmd_queue != NULL && xQueueSend(cmd_queue, &cmd, 0) == pdTRUE;
+}
+
+bool radio_pair_stop(void)
+{
+    return send_cmd(CMD_PAIR, 0, 0, 0);
 }
 
 bool radio_pause(bool pause)
@@ -762,16 +903,20 @@ static void print_status(void)
         return;
     }
     if (s.backend == RADIO_BACKEND_BASE) {
-        printf("test base on the LR2021, %s | packs joined %lu | uplinks heard %lu, missed %lu | latest wake %ld us, "
+        printf("test base on the LR2021, %s%s | packs joined %lu | uplinks heard %lu, missed %lu | latest wake %ld us, "
                "skipped %lu | radio errors %lu, restarts %lu, unfinished packets %lu\n",
-               s.radio_ok ? "running" : "LR2021 not answering", (unsigned long)s.v_joins,
+               s.radio_ok ? "running" : "LR2021 not answering", s.v_pair_open ? ", pairing mode" : "",
+               (unsigned long)s.v_joins,
                (unsigned long)s.v_uplinks, (unsigned long)s.v_uplinks_lost, (long)s.late_max_us,
                (unsigned long)s.late_over, (unsigned long)s.radio_errors, (unsigned long)s.radio_restarts,
                (unsigned long)s.irq_timeouts);
         return;
     }
-    printf("%s, %s", s.backend == RADIO_BACKEND_VIRTUAL ? "virtual base" : "LR2021",
-           !s.radio_ok ? "not answering" : state_name(s.state));
+    printf("%s, %s%s", s.backend == RADIO_BACKEND_VIRTUAL ? "virtual base" : "LR2021",
+           s.pairing ? "pairing: " : "", !s.radio_ok ? "not answering" : state_name(s.state));
+    if (s.pairing && s.pair_name[0]) {
+        printf(" (base \"%s\", network %u)", s.pair_name, s.pair_net_id);
+    }
     if (s.state == OTC_LINK_CONNECTED) {
         printf(" to cell %u as pack %u in slot %u", s.cell_id, s.pack_id, s.slot);
     }
@@ -797,8 +942,8 @@ static void print_status(void)
            (unsigned long)s.radio_restarts, (unsigned long)s.irq_timeouts, (unsigned long)s.down_queue_full,
            (unsigned long)s.stack_free);
     if (s.backend == RADIO_BACKEND_VIRTUAL) {
-        printf("  virtual base: heard %lu uplinks, missed %lu, joins %lu\n", (unsigned long)s.v_uplinks,
-               (unsigned long)s.v_uplinks_lost, (unsigned long)s.v_joins);
+        printf("  virtual base: heard %lu uplinks, missed %lu, joins %lu%s\n", (unsigned long)s.v_uplinks,
+               (unsigned long)s.v_uplinks_lost, (unsigned long)s.v_joins, s.v_pair_open ? " | pairing mode" : "");
     }
 }
 
@@ -827,6 +972,38 @@ static int cmd_radio(int argc, char **argv)
         device_net(&id, key);
         printf("this pack is now a test base on the LR2021 (network %u, cell 1): 'radio real' to go back\n", id);
         return send_cmd(CMD_BACKEND, RADIO_BACKEND_BASE, 0, 0) ? 0 : 1;
+    }
+    if (strcmp(argv[1], "pair") == 0) {
+        if (backend != RADIO_BACKEND_VIRTUAL && backend != RADIO_BACKEND_BASE) {
+            printf("only the virtual base (radio sim) or the test base (radio base) has a pairing mode; to pair\n"
+                   "this pack, use \"Pair to base\" in its menu\n");
+            return 1;
+        }
+        if (argc > 2 && strcmp(argv[2], "stop") == 0) {
+            return send_cmd(CMD_PAIR_OPEN, 0, 0, 0) ? 0 : 1;
+        }
+        int seconds = argc > 2 ? atoi(argv[2]) : 120;
+        if (seconds < 1 || seconds > 600) {
+            printf("radio pair [seconds 1..600] | radio pair stop\n");
+            return 1;
+        }
+        if (pj.task == NULL &&
+            xTaskCreatePinnedToCore(pair_worker, "pair", 4096, NULL, 1, &pj.task, RADIO_CORE) != pdPASS) {
+            printf("no memory for the pairing worker\n");
+            return 1;
+        }
+        if (pj.state != PJ_IDLE) {
+            printf("busy with a pairing; try again in a moment\n");
+            return 1;
+        }
+        uint16_t id;
+        uint8_t key[OTC_KEY_BYTES];
+        device_net(&id, key);
+        printf("pairing mode for %d s: packs choosing \"Pair to base\" get network %u\n", seconds, id);
+        pj.frames = (uint32_t)seconds * (1000000u / OTC_FRAME_US);
+        pj.state = PJ_KEYS;
+        xTaskNotifyGive(pj.task);
+        return 0;
     }
     if (strcmp(argv[1], "talk") == 0 && argc == 3) {
         long mask = strtol(argv[2], NULL, 16);
@@ -877,6 +1054,7 @@ static int cmd_radio(int argc, char **argv)
            "radio sim [ppm] [loss]  use a virtual base on this chip instead of the LR2021 (test aid)\n"
            "radio real              back to the LR2021\n"
            "radio base              act as a base for other packs, on the LR2021 (test aid until the base exists)\n"
+           "radio pair [s] | stop   put the virtual or test base into pairing mode (default 120 s)\n"
            "radio talk <0..F>       hold talk keys open (bit n = key n+1), as the keys would\n"
            "radio say ...           make the virtual or test base send a name, talk off or levels (test aid)\n");
     return 1;

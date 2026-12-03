@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "otc/ui.h"
+#include "otc/ui_pair.h"
 #include "otc/ui_setup.h"
 #include "otc_test.h"
 
@@ -191,7 +192,7 @@ static void test_menu(void)
     /* The Info page sets nothing. */
     tap(&in.menu);
     turn(0, OTC_UI_ITEMS);
-    turn(0, -2);
+    turn(0, -3);
     tap(&in.func);
     changed = 0;
     turn(0, 3);
@@ -477,7 +478,7 @@ static void test_screens(void)
     run(OTC_UI_TICK_MS);
     dump("weak signal");
     tap(&in.menu);
-    turn(0, OTC_UI_ITEMS - 3);
+    turn(0, OTC_UI_ITEMS - 4);
     tap(&in.func);
     dump("info");
 }
@@ -525,6 +526,90 @@ static void test_confirm(void)
     in.func = false;
     run(OTC_UI_TICK_MS);
     CHECK_EQ(action, OTC_UI_ACTION_SETUP);
+}
+
+/* "Pair to base" in the menu hands over at once; the pairing screens then need the code
+ * confirmed by a deliberate hold of Fn. */
+static void test_pair_menu(void)
+{
+    start();
+    action = OTC_UI_ACTION_NONE;
+    tap(&in.menu);
+    turn(0, OTC_UI_ITEMS - 3); /* Pair to base */
+    tap(&in.func);
+    CHECK_EQ(action, OTC_UI_ACTION_PAIR);
+    CHECK_EQ(ui.screen, OTC_UI_HOME);
+}
+
+static void dump_pair(const otc_ui_pair_t *p, const char *title)
+{
+    otc_fb_t fb;
+    otc_ui_draw_pair(p, &fb);
+    CHECK(lit(&fb, 0, 12, OTC_FB_WIDTH, 50) > 30);
+    if (getenv("OTC_UI_DUMP")) {
+        printf("-- %s\n", title);
+        for (int y = 0; y < OTC_FB_HEIGHT; y++) {
+            for (int x = 0; x < OTC_FB_WIDTH; x++) {
+                putchar(otc_fb_get(&fb, x, y) ? '#' : '.');
+            }
+            putchar('\n');
+        }
+    }
+}
+
+static otc_ui_pair_do_t pair_run(otc_ui_pair_t *p, uint32_t *t, uint32_t ms, bool back, bool func)
+{
+    otc_ui_pair_do_t got = OTC_UI_PAIR_NOTHING, d;
+    for (uint32_t i = 0; i < ms; i += OTC_UI_TICK_MS) {
+        *t += OTC_UI_TICK_MS;
+        if ((d = otc_ui_pair_tick(p, back, func, *t)) != OTC_UI_PAIR_NOTHING) {
+            got = d;
+        }
+    }
+    return got;
+}
+
+static void test_pair_screens(void)
+{
+    static otc_ui_pair_t p;
+    uint32_t t = 1000;
+    /* Fn still down from choosing the menu entry: nothing until the code is shown and Fn is
+     * pressed again. */
+    otc_ui_pair_start(&p, t);
+    CHECK_EQ(pair_run(&p, &t, 500, false, true), OTC_UI_PAIR_NOTHING);
+    dump_pair(&p, "pair: searching");
+    otc_ui_pair_seen(&p, "Stage Left");
+    dump_pair(&p, "pair: found");
+    otc_ui_pair_found(&p, 427, t);
+    CHECK_EQ(pair_run(&p, &t, OTC_UI_PAIR_HOLD_MS + 500, false, true), OTC_UI_PAIR_NOTHING); /* held over */
+    dump_pair(&p, "pair: code");
+    CHECK_EQ(pair_run(&p, &t, 100, false, false), OTC_UI_PAIR_NOTHING);
+    CHECK_EQ(pair_run(&p, &t, OTC_UI_PAIR_HOLD_MS / 2, false, true), OTC_UI_PAIR_NOTHING);
+    dump_pair(&p, "pair: holding Fn");
+    CHECK_EQ(pair_run(&p, &t, 100, false, false), OTC_UI_PAIR_NOTHING); /* let go early */
+    CHECK_EQ(pair_run(&p, &t, OTC_UI_PAIR_HOLD_MS + 40, false, true), OTC_UI_PAIR_ACCEPT);
+    otc_ui_pair_done(&p, t);
+    dump_pair(&p, "pair: done");
+    CHECK_EQ(pair_run(&p, &t, OTC_UI_PAIR_DONE_MS + 40, false, false), OTC_UI_PAIR_EXIT);
+
+    /* Back refuses the code; Back again leaves at once. */
+    otc_ui_pair_start(&p, t);
+    pair_run(&p, &t, 100, false, false);
+    otc_ui_pair_found(&p, 9, t);
+    CHECK_EQ(pair_run(&p, &t, 100, true, false), OTC_UI_PAIR_CANCEL);
+    CHECK_EQ(p.state, OTC_UI_PAIR_FAILED);
+    dump_pair(&p, "pair: refused");
+    pair_run(&p, &t, 100, false, false);
+    CHECK_EQ(pair_run(&p, &t, 40, true, false), OTC_UI_PAIR_EXIT);
+
+    /* Nobody answers the code, or no base turns up: given up, once. */
+    otc_ui_pair_start(&p, t);
+    otc_ui_pair_found(&p, 1234, t);
+    CHECK_EQ(pair_run(&p, &t, OTC_UI_PAIR_CONFIRM_MS + 40, false, false), OTC_UI_PAIR_CANCEL);
+    otc_ui_pair_start(&p, t);
+    CHECK_EQ(pair_run(&p, &t, OTC_UI_PAIR_SEARCH_MS - 100, false, false), OTC_UI_PAIR_NOTHING);
+    CHECK_EQ(pair_run(&p, &t, 200, false, false), OTC_UI_PAIR_CANCEL);
+    CHECK(strcmp(p.why, "No base found") == 0);
 }
 
 /* Setup mode's screen: the QR code on a lit square, the hotspot's name and password beside it. */
@@ -581,6 +666,8 @@ int main(void)
     test_talk_off();
     test_screens();
     test_confirm();
+    test_pair_menu();
+    test_pair_screens();
     test_setup_screen();
     return TEST_RESULT();
 }

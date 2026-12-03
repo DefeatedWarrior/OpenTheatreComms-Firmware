@@ -2,7 +2,7 @@
 # calls: an ESP-IDF component, and a host build with unit tests (tools/host_test.sh).
 
 if(ESP_PLATFORM)
-    idf_component_register(SRCS "src/ui.c" "src/ui_draw.c" "src/ui_setup.c" INCLUDE_DIRS "include"
+    idf_component_register(SRCS "src/ui.c" "src/ui_draw.c" "src/ui_setup.c" "src/ui_pair.c" INCLUDE_DIRS "include"
                            REQUIRES common otc_drivers)
     return()
 endif()
@@ -22,7 +22,7 @@ if(OTC_SANITIZE)
 endif()
 
 # The key logic and the drawing calls it builds on, compiled straight from their sources.
-add_library(otc_ui STATIC src/ui.c src/ui_draw.c src/ui_setup.c ../../common/src/keys.c ../otc_drivers/src/gfx.c)
+add_library(otc_ui STATIC src/ui.c src/ui_draw.c src/ui_setup.c src/ui_pair.c ../../common/src/keys.c ../otc_drivers/src/gfx.c)
 target_include_directories(otc_ui PUBLIC include ../../common/include ../otc_drivers/include)
 target_compile_options(otc_ui PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror)
 

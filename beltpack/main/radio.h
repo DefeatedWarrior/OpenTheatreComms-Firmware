@@ -15,6 +15,11 @@
  *
  * Until the base station firmware exists, a second beltpack can be the base (`radio base`):
  * the same cell logic on its own LR2021, so two packs can test the link over the real air.
+ *
+ * Pairing (docs/PROTOCOL.md, "Pairing"): radio_pair_start() makes the link look for a base in
+ * pairing mode and swap keys with it; the base's answer turns up in the status for the UI task
+ * to check (X25519 never runs here). The virtual and test bases can be put into pairing mode
+ * from the console (`radio pair`); a worker task does their sums and prints the code.
  */
 #ifndef BELTPACK_RADIO_H
 #define BELTPACK_RADIO_H
@@ -24,6 +29,7 @@
 
 #include "esp_console.h"
 #include "otc/pack_link.h"
+#include "otc/pair.h"
 
 typedef enum {
     RADIO_BACKEND_LR2021 = 0,
@@ -69,6 +75,13 @@ typedef struct {
     uint32_t stack_free;
     /* virtual or test base only */
     uint32_t v_uplinks, v_uplinks_lost, v_joins;
+    bool v_pair_open;         /* in pairing mode */
+    /* pairing (radio_pair_start) */
+    bool pairing;
+    char pair_name[OTC_NAME_MAX_BYTES + 1]; /* the base found in pairing mode, "" none yet */
+    uint32_t pair_answers;    /* counts the base's answers: a new one when it changes */
+    uint16_t pair_net_id;     /* the latest answer, its network */
+    uint8_t pair_answer[OTC_PAIR_ANSWER_LEN];
 } radio_status_t;
 
 /* Start the radio task. It keeps trying to start the LR2021 if it is not there, and never
@@ -90,6 +103,12 @@ bool radio_set_battery(uint8_t pct, bool charging);
 
 /* Listen levels of keys 1..4 (0..15), sent to the base as a LEVELS control message. */
 bool radio_set_levels(const uint8_t levels[4]);
+
+/* Look for a base in pairing mode and send it this X25519 public key (pair.h). The answer
+ * shows in the status (pair_answers). False if the queue is full. */
+bool radio_pair_start(const uint8_t pub[OTC_PAIR_PUB_BYTES]);
+/* Back to the network device_net() gives, which may just have changed. */
+bool radio_pair_stop(void);
 
 /* Stop the link and release the frame timer (true), or carry on as before (false). Pausing
  * waits for the task to stop; false if it did not. */

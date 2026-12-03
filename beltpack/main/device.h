@@ -25,7 +25,8 @@ void device_init(void);
 
 /* The network to use; false if not paired (the development network is given). */
 bool device_net(uint16_t *net_id, uint8_t key[OTC_KEY_BYTES]);
-/* Store a pairing; takes effect at the next restart. False if it could not be stored. */
+/* Store a pairing; the radio uses it the next time it starts its link (radio_pair_stop, or a
+ * restart). False if it could not be stored. */
 bool device_set_net(uint16_t net_id, const uint8_t key[OTC_KEY_BYTES]);
 bool device_clear_net(void);
 

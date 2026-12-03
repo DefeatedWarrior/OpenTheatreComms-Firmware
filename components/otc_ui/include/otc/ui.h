@@ -47,7 +47,7 @@ extern "C" {
 #define OTC_UI_BUZZ_PERIOD_MS 250
 #define OTC_UI_BUZZ_MS 650
 #define OTC_UI_LOW_BATTERY_PCT 15
-#define OTC_UI_ITEMS 13              /* menu entries */
+#define OTC_UI_ITEMS 14              /* menu entries */
 #define OTC_UI_MENU_ROWS 6           /* entries on screen at once */
 #define OTC_UI_LOCK_MS 1000          /* Back and Menu held together this long: lock or unlock */
 #define OTC_UI_NOTICE_MS 2000        /* a notice ("Locked") stays this long */
@@ -126,6 +126,7 @@ typedef enum {
     OTC_UI_ACTION_NONE,
     OTC_UI_ACTION_SETUP,         /* restart into setup mode (Wi-Fi hotspot and set-up pages) */
     OTC_UI_ACTION_FACTORY_RESET, /* erase settings and pairing, then restart */
+    OTC_UI_ACTION_PAIR,          /* "Pair to base": the UI task runs the pairing screens (ui_pair.h) */
 } otc_ui_action_t;
 
 typedef struct {
@@ -136,7 +137,7 @@ typedef struct {
     bool motor;
     bool dim;          /* nothing has happened for the dim time: dim the screen */
     uint32_t changed;  /* settings changed this tick (bit n = otc_ui_setting_t n): store and apply */
-    otc_ui_action_t action; /* confirmed this tick: the UI task carries it out (both restart) */
+    otc_ui_action_t action; /* chosen this tick: the UI task carries it out */
 } otc_ui_out_t;
 
 typedef enum { OTC_UI_HOME, OTC_UI_MENU, OTC_UI_EDIT } otc_ui_screen_t;

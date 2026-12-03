@@ -71,8 +71,15 @@ bool device_net(uint16_t *id, uint8_t key[OTC_KEY_BYTES])
 
 bool device_set_net(uint16_t id, const uint8_t key[OTC_KEY_BYTES])
 {
-    return nvs_ok && nvs_set_u16(nvs, "net_id", id) == ESP_OK &&
-           nvs_set_blob(nvs, "net_key", key, OTC_KEY_BYTES) == ESP_OK && nvs_commit(nvs) == ESP_OK;
+    if (!(nvs_ok && nvs_set_u16(nvs, "net_id", id) == ESP_OK &&
+          nvs_set_blob(nvs, "net_key", key, OTC_KEY_BYTES) == ESP_OK && nvs_commit(nvs) == ESP_OK)) {
+        return false;
+    }
+    /* In use from the radio's next start of its link (radio_pair_stop does one). */
+    net_id = id;
+    memcpy(net_key, key, OTC_KEY_BYTES);
+    paired = true;
+    return true;
 }
 
 bool device_clear_net(void)
@@ -82,7 +89,13 @@ bool device_clear_net(void)
     }
     nvs_erase_key(nvs, "net_id");
     nvs_erase_key(nvs, "net_key");
-    return nvs_commit(nvs) == ESP_OK;
+    if (nvs_commit(nvs) != ESP_OK) {
+        return false;
+    }
+    net_id = DEV_NET_ID;
+    memcpy(net_key, DEV_KEY, OTC_KEY_BYTES);
+    paired = false;
+    return true;
 }
 
 const char *device_name(void)

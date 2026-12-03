@@ -17,6 +17,9 @@
 #include "esp_app_desc.h"
 #include "esp_console.h"
 #include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_random.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "otc/board_beltpack.h"
@@ -26,6 +29,8 @@
 #include "otc/drv/tca9555.h"
 #include "device.h"
 #include "otc/ui.h"
+#include "otc/pair.h"
+#include "otc/ui_pair.h"
 #include "otc/ui_setup.h"
 #include "pack_settings.h"
 #include "radio.h"
@@ -34,7 +39,7 @@
 
 #define UI_PRIORITY 5
 #define UI_CORE 1
-#define UI_STACK_BYTES 4096
+#define UI_STACK_BYTES 6144 /* X25519 for pairing needs about 2 KB of it */
 #define SAVE_AFTER_MS 2000   /* store a dial's setting once it has been left alone this long */
 #define SCREEN_MIN_MS 100    /* at most 10 screen updates a second */
 #define GAUGE_EVERY_MS 2000
@@ -185,6 +190,16 @@ static void hardware_init(void)
     }
 }
 
+/* The `press` console command (a test aid): buttons held, or dial clicks owed, as if by hand. */
+enum { PRESS_BACK, PRESS_FUNC, PRESS_MENU, PRESS_KEY1 }; /* .. PRESS_KEY1 + 3 */
+static volatile uint32_t press_until[PRESS_KEY1 + 4];
+static volatile int8_t press_turn[2];
+
+static bool pressed(int which, uint32_t now)
+{
+    return (int32_t)(press_until[which] - now) > 0;
+}
+
 /* Two equal reads in a row, 20 ms apart, count as the new state. */
 static uint16_t debounce(uint16_t raw, uint16_t *prev, uint16_t *stable)
 {
@@ -213,6 +228,17 @@ static void read_inputs(otc_ui_input_t *in, otc_ui_status_t *st)
     in->menu = !((main_stable >> BP_MAIN_BTN_MENU) & 1u);
     in->dial[0] = dial_clicks(0);
     in->dial[1] = dial_clicks(1);
+    uint32_t now = (uint32_t)esp_log_timestamp();
+    in->back |= pressed(PRESS_BACK, now);
+    in->func |= pressed(PRESS_FUNC, now);
+    in->menu |= pressed(PRESS_MENU, now);
+    for (int k = 0; k < 4; k++) {
+        in->key[k] |= pressed(PRESS_KEY1 + k, now);
+    }
+    for (int d = 0; d < 2; d++) {
+        in->dial[d] = (int8_t)(in->dial[d] + press_turn[d]);
+        press_turn[d] = 0;
+    }
     main_pins = main_stable;
     st->charging = !((main_stable >> BP_MAIN_CHARGING) & 1u);
     st->charged = !((main_stable >> BP_MAIN_CHARGE_DONE) & 1u);
@@ -333,6 +359,110 @@ static void setup_task_loop(void)
     }
 }
 
+/* "Pair to base" (docs/OPERATING.md): a key pair of our own, the radio looks for a base in
+ * pairing mode and swaps public keys with it, both work out the same code, and the person
+ * holds Fn if it matches the base's. Then the new network is stored and the link starts on it.
+ * Talk keys do nothing meanwhile: the pack is off its network while it pairs. */
+static void pair_loop(void)
+{
+    static otc_ui_pair_t p;
+    static uint8_t priv[OTC_X25519_BYTES], pub[OTC_X25519_BYTES], net_key[OTC_KEY_BYTES];
+    uint16_t net_id = 0;
+    uint8_t uid[OTC_UID_BYTES];
+    esp_efuse_mac_get_default(uid); /* as the radio's link uses */
+    otc_ui_pair_start(&p, (uint32_t)esp_log_timestamp());
+    esp_fill_random(priv, sizeof priv);
+    int64_t t0 = esp_timer_get_time();
+    otc_x25519_public(pub, priv);
+    ESP_LOGI(TAG, "pairing: key pair made in %lld ms", (long long)(esp_timer_get_time() - t0) / 1000);
+
+    radio_status_t rs;
+    radio_get_status(&rs);
+    uint32_t answers_seen = rs.pair_answers;
+    bool started = false, stopped = false, stop_pending = false, leaving = false;
+    gpio_set_level(BP_GPIO_VIBRATION, 0);
+    if (oled_ok) {
+        otc_sh1106_set_contrast(&oled, 0xff);
+    }
+    TickType_t wake = xTaskGetTickCount();
+    while (!leaving || stop_pending) {
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(OTC_UI_TICK_MS));
+        uint32_t now = (uint32_t)esp_log_timestamp();
+        otc_ui_input_t in = {0};
+        otc_ui_status_t st = {0};
+        read_inputs(&in, &st);
+        if (!started && !stopped) { /* once: a full queue is tried again next tick */
+            started = radio_pair_start(pub);
+        }
+        radio_get_status(&rs);
+        if (p.state == OTC_UI_PAIR_SEARCHING && started) {
+            otc_ui_pair_seen(&p, rs.pair_name);
+            if (rs.pair_answers != answers_seen) {
+                answers_seen = rs.pair_answers;
+                uint8_t shared[OTC_X25519_BYTES], pair_key[OTC_KEY_BYTES];
+                const uint8_t *base_pub = rs.pair_answer; /* the answer starts with it */
+                uint16_t code = 0;
+                t0 = esp_timer_get_time();
+                otc_x25519(shared, priv, base_pub);
+                bool ok = otc_pair_derive(shared, base_pub, pub, pair_key, &code) &&
+                          otc_pair_answer_open(rs.pair_answer, pair_key, rs.pair_net_id, uid, net_key);
+                ESP_LOGI(TAG, "pairing: answer from \"%s\" (network %u) %s in %lld ms; code %04u", rs.pair_name,
+                         rs.pair_net_id, ok ? "checked" : "failed its check",
+                         (long long)(esp_timer_get_time() - t0) / 1000, code);
+                memset(shared, 0, sizeof shared);
+                memset(pair_key, 0, sizeof pair_key);
+                if (ok) {
+                    net_id = rs.pair_net_id;
+                    otc_ui_pair_found(&p, code, now);
+                } else {
+                    otc_ui_pair_fail(&p, "Bad answer", now);
+                    stop_pending = true;
+                }
+            }
+        }
+        switch (otc_ui_pair_tick(&p, in.back, in.func, now)) {
+        case OTC_UI_PAIR_ACCEPT:
+            if (device_set_net(net_id, net_key)) {
+                ESP_LOGI(TAG, "pairing: paired to network %u (\"%s\")", net_id, p.base);
+                otc_ui_pair_done(&p, now);
+            } else {
+                otc_ui_pair_fail(&p, "Could not save", now);
+            }
+            stop_pending = true;
+            break;
+        case OTC_UI_PAIR_CANCEL:
+            stop_pending = true;
+            break;
+        case OTC_UI_PAIR_EXIT:
+            leaving = true;
+            stop_pending = started && !stopped; /* the old link back, if it was left */
+            break;
+        default:
+            break;
+        }
+        if (stop_pending && radio_pair_stop()) {
+            stop_pending = false;
+            stopped = true;
+        }
+        /* The link light flashes blue while pairing; the rest are off. */
+        otc_ui_out_t out = {0};
+        if ((now / OTC_UI_FLASH_MS) & 1u) {
+            out.led[OTC_UI_LED_LINK] = (otc_ui_rgb_t){0, 0, 160};
+        }
+        show_lights(&out);
+        if (oled_ok) {
+            otc_ui_draw_pair(&p, &fb);
+            if (memcmp(&fb, &shown, sizeof fb) != 0 && otc_sh1106_show(&oled, &fb) == OTC_OK) {
+                shown = fb;
+            }
+        }
+    }
+    memset(priv, 0, sizeof priv);
+    memset(net_key, 0, sizeof net_key);
+    ESP_LOGI(TAG, "pairing: done, UI stack free %u bytes",
+             (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
+}
+
 static void ui_task(void *arg)
 {
     (void)arg;
@@ -423,7 +553,7 @@ static void ui_task(void *arg)
             unsaved |= 1u << ps;
             last_change = now;
         }
-        if (unsaved && (now - last_change >= SAVE_AFTER_MS || out.action == OTC_UI_ACTION_SETUP)) {
+        if (unsaved && (now - last_change >= SAVE_AFTER_MS || out.action != OTC_UI_ACTION_NONE)) {
             for (int ps = 0; ps < PS_COUNT; ps++) {
                 if (unsaved & (1u << ps)) {
                     otc_settings_set(pack_settings(), ps, pack_settings()->values[ps]);
@@ -435,6 +565,15 @@ static void ui_task(void *arg)
             device_restart_into_setup();
         } else if (out.action == OTC_UI_ACTION_FACTORY_RESET) {
             device_factory_reset();
+        } else if (out.action == OTC_UI_ACTION_PAIR) {
+            pair_loop();
+            /* Back to the show's screens: send the keys again, redo the brightness, and carry
+             * on from now rather than catch up the ticks pairing took. */
+            keys_dirty = levels_dirty = true;
+            contrast_for = -1;
+            motor = false;
+            wake = xTaskGetTickCount();
+            continue;
         }
 
         /* To the radio, only what changed; a full queue is tried again next tick. */
@@ -504,10 +643,33 @@ static int cmd_battery(int argc, char **argv)
     return 0;
 }
 
+static int cmd_press(int argc, char **argv)
+{
+    static const char *names[] = {"back", "fn", "menu", "key1", "key2", "key3", "key4"};
+    if (argc >= 3 && (strcmp(argv[1], "left") == 0 || strcmp(argv[1], "right") == 0)) {
+        int clicks = atoi(argv[2]);
+        press_turn[argv[1][0] == 'r'] = (int8_t)(clicks > 50 ? 50 : clicks < -50 ? -50 : clicks);
+        return 0;
+    }
+    for (int i = 0; argc >= 2 && i < (int)(sizeof names / sizeof names[0]); i++) {
+        if (strcmp(argv[1], names[i]) == 0) {
+            int ms = argc > 2 ? atoi(argv[2]) : 100;
+            press_until[i] = (uint32_t)esp_log_timestamp() + (uint32_t)(ms < 40 ? 40 : ms > 10000 ? 10000 : ms);
+            return 0;
+        }
+    }
+    printf("press <back|fn|menu|key1..key4> [ms, default 100] | press <left|right> <clicks, + clockwise>\n");
+    return 1;
+}
+
 void ui_register(void)
 {
     const esp_console_cmd_t cmd = {.command = "battery", .help = "Fuel gauge and charger", .func = cmd_battery};
     ESP_ERROR_CHECK(esp_console_cmd_register(&cmd));
+    const esp_console_cmd_t press = {.command = "press",
+                                     .help = "Press a button or turn a dial as if by hand (test aid): press menu",
+                                     .func = cmd_press};
+    ESP_ERROR_CHECK(esp_console_cmd_register(&press));
 }
 
 void ui_start_setup(otc_i2c_t *i2c, otc_tca9555_t *main_expander, const otc_ui_setup_t *screen,
