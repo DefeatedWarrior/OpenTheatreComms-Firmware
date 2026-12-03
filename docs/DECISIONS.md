@@ -237,7 +237,14 @@ addresses, and the netlist confirms them.
   - **Radio time on air:** 224 µs for 16 bytes, 650 µs for 68, 880 µs for 96. Longer than the estimate the slot plan and
     the simulations used (a 96-byte packet does not fit a 700 µs slot): the slot plan has to be redone from these.
   Open: the accelerometer does not answer (reflow or replace the LIS3DH); the charger reports idle with a cell fitted
-  and USB in; the XLR mic loop was 22 dB short of speech level.
+  and USB in; the XLR mic loop was 22 dB short of speech level (no XLR headset was plugged in).
+- **2026-12-03. Beltpack firmware on the first beltpack.** Flash chip ID **204017** (XMC, 8 MB): whether ESP-IDF allows
+  auto-suspend on it is still to check. The LR2021 starts and scans with no radio errors. Against the virtual base the
+  pack locked at once and missed no beacons in 750 frames, but **every join request was skipped, 234 µs late**: the
+  join slot opens 400 µs into the frame, and the beacon alone takes most of that on air, leaving no time to read it and
+  prepare a reply. Together with the measured time on air (about 93 µs + 8.2 µs per byte: 1.3 Mb/s with 3/4 coding is
+  0.975 Mb/s of data, which the simulations and slot plan ignored), the slot plan has to be redone. The Opus loop takes
+  18.7 % of a core on average and 26 % at worst (encode 3.7 ms average, 5.2 ms worst).
 
 ## 4. Waiting on Will
 
