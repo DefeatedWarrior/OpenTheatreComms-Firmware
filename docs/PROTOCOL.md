@@ -179,6 +179,40 @@ A 4-byte tag lets a forger hit one packet in 4 billion tries, at most 50 tries a
 where a forged packet is at worst one 20 ms frame of noise. Tests and Go mirror: `common/src/crypto.c`,
 `server/protocol/crypto.go`, vectors `common/testdata/vectors.txt` (`session`, `seal`, `bcnseal`).
 
+## Pairing
+
+How a new pack gets the network ID and key from a base with nothing typed (`common/src/pair.c`; the person's side is
+in `docs/OPERATING.md`, "Pairing a pack"). An X25519 key swap (RFC 7748) over the air, checked by a 4-digit code
+that both screens show: a radio in the middle would have to swap keys with each end separately, and the two codes
+would then differ.
+
+1. **The base opens pairing** for a while (2 minutes on the test base). Its beacon carries a control block of type
+   `PAIR_OPEN` (0x03) whose payload is the base's name (0 to 12 bytes), whenever no join answer is waiting to go out.
+2. **The pack in pairing mode** takes beacons without checking their tag (it has no key yet), but only follows one
+   with `PAIR_OPEN`. It sends a **pairing hello** (type 3, 14 bytes) in the join slot: type, protocol version, the
+   base's network ID (2 bytes), its permanent ID (6), a fresh random number (4). No tag.
+3. **The base gives it a slot** like a join answer: a `PAIR_SLOT` (0x04) block in the beacon, 12 bytes: the pack's
+   permanent ID, the hello's random number, a pack ID and a slot. A pairing slot carries no audio and has no session.
+4. **In its uplink slot** the pack sends **pairing up** (type 6, 36 bytes): type, pack ID, the frame's low 16 bits,
+   its 32-byte X25519 public key. It repeats it every frame until answered.
+5. **The base works out the answer away from its radio** (X25519 takes about 110 ms on an ESP32-S3) and meanwhile
+   answers in the downlink slot with an empty **pairing down** (type 7, 4 bytes: type, pack ID, frame low 16 bits).
+   Once ready, flag 0x08 is set and 56 bytes follow: the base's public key (32), the network key sealed (16) and its
+   tag (8).
+6. **Both ends** compute `SHA-256("OTC pair 0" | shared secret | base public key | pack public key)`. Bytes 0–15 are
+   the pairing key; bytes 16–19, big-endian, modulo 10000, are the **code**. An all-zero shared secret (a bad public
+   key) is refused. The network key is sealed with AES-128-CCM under the pairing key, 8-byte tag, 13-byte nonce
+   `'P'` | permanent ID (6) | network ID (2, little-endian) | four zeros, and the network ID and permanent ID
+   (little-endian ID first) authenticated.
+7. **The person compares the codes** on the base and the pack and holds **Function** on the pack if they match. Only
+   then does the pack store the network ID and key and join as usual. Nothing on the base changes.
+
+Neither end keeps its X25519 key pair after pairing; both are made afresh each time. A base answers one pack at a
+time; the slot is freed like a lost pack's when the pack goes quiet. Tests and Go mirror: `common/test/test_pair.c`
+(RFC 7748 and FIPS 180-4 vectors), `test_link` `test_pairing` and `test_pairing_edges` (a full pairing beside a
+pack talking, a closed window, a slow base, a radio in the middle), `server/protocol/pair.go`, vectors
+`common/testdata/vectors.txt` (`sha256`, `pairing`, `pairhello`, `pairslot`, `pairup`, `pairdown`).
+
 ## Control messages
 
 Configuration, key profiles and levels must arrive even though audio is never resent. Each header carries a 4-bit control
@@ -190,6 +224,8 @@ from zero when a pack joins. See `ctrl.h`.
 |---|---|---|
 | 0x01 | Join answer | beacon |
 | 0x02 | Join refused | beacon |
+| 0x03 | Pairing open (the base's name) | beacon |
+| 0x04 | Pairing slot | beacon |
 | 0x10 | Key profile | to pack |
 | 0x11 | Listen levels | both |
 | 0x12 | Name | to pack |

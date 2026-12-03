@@ -154,6 +154,7 @@ commands. The ones that matter:
 | `set loop codec` / `direct` / `off` / `radio` | Opus loopback, Opus bypassed (to compare), silence (sidetone only), or back to the radio (the default) |
 | `radio` | The link: looking for a base, joining or connected, signal per antenna, counters, timing, radio health |
 | `radio sim [ppm] [loss]` | Use a virtual base on this chip instead of the LR2021 (default: its clock 25 ppm off, no loss). `radio real` goes back |
+| `radio pair [s]` | Put the virtual base (or the test base, `radio base`) into pairing mode for 120 s (or as given). Then **Menu** > **Pair to base** on a pack: both print the code (`press menu`, `press left 11`, `press fn`, `press fn 2600` do the same from the console) |
 | `radio talk 1` | Hold talk key 1 open, so the mic goes out (`radio talk 0` closes it) until the keys are wired in |
 | `set side 0` … `8` | Sidetone off, or -15 to +6 dB |
 | `set gain_xlr 40`, `set gain_jack 0`, `set boost_jack 8`, `set vol -6` | Mic gain for each headset and earpiece volume, in dB |

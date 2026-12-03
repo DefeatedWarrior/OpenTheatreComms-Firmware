@@ -36,8 +36,25 @@ after 20 seconds untouched. Changes take effect at once and are kept through pow
 | Dim after | Dim the screen and the "ready" lights after 10 to 120 s untouched, or Never. Any key, button, dial or call wakes it |
 | Key 1 mode .. Key 4 mode | Latch (tap on, tap off), Hold (talk while held), Auto (tap latches, hold is momentary) or Off |
 | Info | Name, pack and cell number, signal, battery and hours left, headset in use, firmware version |
+| Pair to base | Join a base's network over the air (below) |
 | Setup mode | Restart into setup mode (below). Hold **Function** for 2 s to go ahead, **Back** to cancel |
 | Factory reset | Erase every setting, the name and the network pairing, then restart. Hold **Function** for 2 s |
+
+### Pairing a pack
+
+A pack belongs to one base's network. To add a new pack, or move one to another base:
+
+1. Put the base into pairing mode (on a test base, the console: `radio pair`).
+2. On the pack: **Menu** > **Pair to base**, **Function**. The link light flashes blue and the screen says
+   "Searching", then the base's name.
+3. Both the pack and the base show the same **4-digit code**. If they match, hold **Function** on the pack for 2 s
+   (a bar fills). The pack says "Paired" and joins the base. If they differ, press **Back**: someone else may be
+   pairing at the same moment; try again.
+4. **Back** at any point cancels and the pack goes back to the network it had. It gives up by itself after 2
+   minutes without finding a base, or 1 minute with the code unanswered.
+
+The pack is off its network while pairing, so its talk keys do nothing until it has finished. Pairing can also be
+typed in setup mode or on the console (below), for a base that has no pairing mode.
 
 ### Setup mode
 
@@ -49,14 +66,16 @@ its status. No audio or radio while in it.
 2. Scan the QR code with the phone's camera, or join that Wi-Fi network and type the password. The set-up page
    opens by itself; if not, go to **http://10.0.0.1**.
 3. **Name:** shown on the pack until the base gives it one. **Settings:** every stored setting, with its range.
-4. **Network pairing:** the network ID and 32-digit key from the base. "Make a new network" makes a fresh key and
-   shows it once, for pairing other packs to this one when it is a test base. Pairing is used from the next restart.
+4. **Network pairing**, by hand: the network ID and 32-digit key from the base. "Make a new network" makes a fresh
+   key and shows it once, for pairing other packs to this one when it is a test base. Used from the next restart.
+   **Pair to base** in the pack's menu is easier.
 5. **Firmware update:** choose `beltpack.bin` and Install. The pack checks it is a beltpack image, restarts into it,
    and keeps it once it has run 10 s; a firmware that cannot start is replaced by the old one at the next start.
 6. **Done** restarts into the show. So does holding **Back** for 2 s on the pack, any reset, or 15 minutes with no
    phone connected.
 
-The console has the same: `pair`, `name`, `setup`, `factory_reset yes`.
+The console has the same: `pair`, `name`, `setup`, `factory_reset yes`. For tests, `press <button> [ms]` and
+`press <left|right> <clicks>` work the buttons and dials as if by hand.
 
 ### Screen
 

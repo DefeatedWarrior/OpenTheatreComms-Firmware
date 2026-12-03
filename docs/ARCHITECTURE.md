@@ -160,6 +160,12 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
 - **Identity:** `beltpack/main/device.c` keeps the network pairing (ID and key), the pack's own name, and the
   setup-mode restart flag (RTC memory, so asking for setup mode writes no flash). Unpaired packs use the development
   network. Factory reset erases the whole NVS partition.
+- **Pairing** (`common/src/pair.c`, `docs/PROTOCOL.md` "Pairing"): the link and cell carry the pairing packets
+  and hand the X25519 work out through hooks (`on_pair_answer`, `on_pair_request`), so the radio task never waits on
+  it. On the pack, "Pair to base" runs the pairing screens in the UI task (`ui_pair.c`), which makes the key pair,
+  checks the answer and shows the code (each X25519 about 110 to 160 ms); on Fn it stores the network and
+  `radio_pair_stop` restarts the link on it. The virtual and test bases answer from a worker task on core 0 at
+  priority 1, made with its stack from the heap the first time `radio pair` is used.
 - **Setup mode** (`beltpack/main/setup_mode.c`, `setup_page.html`): a restart into a mode with no audio or radio.
   A WPA2 hotspot (OTC- and the last three bytes of the MAC, a random 8-character password), DHCP announcing the
   portal (RFC 8910), a DNS server answering every name with 10.0.0.1, and a web server: the page, a small JSON API

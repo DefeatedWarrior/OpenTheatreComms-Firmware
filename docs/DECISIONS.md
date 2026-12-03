@@ -343,6 +343,19 @@ addresses, and the netlist confirms them.
   not the one expected, and a scan that finds the counter behind the session's last sealed frame drops the session
   and joins again (`test_link` `test_replayed_frames`).
 
+- **2026-12-03. Pairing over the air** (Will chose: over the air, with a code on both screens, confirmed on the
+  pack). X25519 with a 4-digit code compared by eye, as Bluetooth's numeric comparison does: nothing to type and
+  no phone, and a radio in the middle shows up as codes that differ. Four digits give a man in the middle a 1 in
+  10 000 chance per attempt, and every attempt needs someone to hold Function on a pack: fine for a theatre. No
+  tag on the pairing packets, since the pack has no key yet; the code is the check. SHA-256 and X25519 are written
+  out (FIPS 180-4, RFC 7748, TweetNaCl's field arithmetic) so the host tests and the Go server run the same sums.
+  X25519 never runs in the radio task (about 110 ms on the S3, measured): hooks hand it to the UI task on the pack
+  and a low-priority worker on the test base. A new pairing is used at once: the radio restarts its link on the
+  new key, no restart of the pack. Pairing leaves the network meanwhile, so it is in the menu, not on a button.
+- **2026-12-03. `press` console command.** Works the buttons and dials from USB, so menu flows such as pairing can
+  be tried end to end by a script. A test aid like `radio talk`; anyone with the USB cable can already erase the
+  pack.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
