@@ -265,6 +265,10 @@ addresses, and the netlist confirms them.
     no downlink lost and every played frame from the radio. The virtual base sends nothing on air, so 2.6 Mb/s on a
     real link is still to be tried with two packs (BRINGUP.md, "Milestone 2 on two beltpacks").
 
+- **2026-12-03. 3.5 mm mic gain default 20 dB** (was 30; Will's choice). At 30 dB speech on the first beltpack's
+  headset averaged -17.7 dBFS and peaked at full scale. At 20 dB: -24.1 dBFS average, but the peak still touched full
+  scale once in 20 s, so a loud burst or a knock on the mic still clips. A stored `gain_jack` overrides the default.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
