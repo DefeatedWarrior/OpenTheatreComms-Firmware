@@ -26,10 +26,22 @@ button:disabled { opacity:.5; }
 .msg.ok { color:var(--good); } .msg.bad { color:var(--bad); }
 dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:0; font-size:14px; }
 dt { color:var(--muted); } dd { margin:0; word-break:break-all; }
-.set { border-top:1px solid var(--line); padding:8px 0; }
-.set:first-child { border-top:0; }
-.set .k { font-weight:600; } .set .h { color:var(--muted); font-size:13px; }
-.set input { margin-top:4px; }
+.set { border-top:1px solid var(--line); padding:10px 0; }
+.set:first-of-type { border-top:0; padding-top:2px; }
+.set .top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+.set .k { font-weight:600; }
+.set .v { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.set .v.saved { color:var(--good); }
+.set .h { color:var(--muted); font-size:13px; margin-top:2px; }
+.set input[type=range] { width:100%; margin:8px 0 0; padding:0; border:0; background:none; accent-color:var(--accent); }
+.set select { margin-top:6px; }
+.seg { display:flex; margin-top:6px; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+.seg button { flex:1; margin:0; border:0; border-radius:0; background:transparent; color:var(--ink); padding:8px 4px; font-size:15px; }
+.seg button + button { border-left:1px solid var(--line); }
+.seg button.on { background:var(--accent); color:#fff; }
+details.adv > summary { margin:4px 0 0; }
+details.adv[open] > summary { margin-bottom:8px; }
+.warn { color:var(--muted); font-size:13px; margin:0 0 6px; }
 progress { width:100%; height:10px; margin-top:10px; }
 details summary { cursor:pointer; color:var(--accent); }
 </style>
@@ -62,12 +74,7 @@ details summary { cursor:pointer; color:var(--accent); }
   <div class="msg" id="pair-msg"></div>
 </section>
 
-<section>
-  <h2>Settings</h2>
-  <div id="settings">Loading…</div>
-  <button onclick="saveSettings()">Save settings</button>
-  <div class="msg" id="set-msg"></div>
-</section>
+<div id="settings"><section>Loading settings…</section></div>
 
 <section>
   <h2>Firmware update</h2>
@@ -85,7 +92,7 @@ details summary { cursor:pointer; color:var(--accent); }
 
 <section>
   <h2>Finish</h2>
-  <p class="sub" style="margin:0">Pairing takes effect when the pack restarts into the show.</p>
+  <p class="sub" style="margin:0">Settings are saved as you change them. Pairing takes effect when the pack restarts into the show.</p>
   <button onclick="done()">Done: restart into the show</button>
   <details style="margin-top:14px">
     <summary>Factory reset</summary>
@@ -132,19 +139,136 @@ async function loadStatus() {
   }));
 }
 
+/* How each stored setting is shown. Anything the firmware has that is not listed here goes
+ * under Advanced with its own key and help, so a new setting is never hidden. */
+const dB = (v) => (v > 0 ? '+' : '') + v + ' dB';
+const MODES = ['Latch', 'Hold', 'Auto', 'Off'];
+const VIEW = {
+  vol:   { group: 'sound', label: 'Earpiece volume', kind: 'range', fmt: dB },
+  side:  { group: 'sound', label: 'Hear yourself (sidetone)', kind: 'range',
+           fmt: (v) => v === 0 ? 'Off' : v + ' of 8' },
+  headset: { group: 'sound', label: 'Headset', kind: 'seg', opts: ['Automatic', 'XLR', '3.5 mm'],
+             help: 'Automatic picks 3.5 mm when one is plugged in.' },
+  boost_jack: { group: 'sound', label: 'Mic boost, 3.5 mm headset', kind: 'range', fmt: dB },
+  boost_xlr:  { group: 'sound', label: 'Mic boost, XLR headset', kind: 'range', fmt: dB },
+  lvl1: { group: 'keys', label: 'Key 1: listen level', kind: 'range', fmt: (v) => v === 0 ? 'Off' : v + ' of 15' },
+  mode1: { group: 'keys', label: 'Key 1: works as', kind: 'seg', opts: MODES },
+  lvl2: { group: 'keys', label: 'Key 2: listen level', kind: 'range', fmt: (v) => v === 0 ? 'Off' : v + ' of 15' },
+  mode2: { group: 'keys', label: 'Key 2: works as', kind: 'seg', opts: MODES },
+  lvl3: { group: 'keys', label: 'Key 3: listen level', kind: 'range', fmt: (v) => v === 0 ? 'Off' : v + ' of 15' },
+  mode3: { group: 'keys', label: 'Key 3: works as', kind: 'seg', opts: MODES },
+  lvl4: { group: 'keys', label: 'Key 4: listen level', kind: 'range', fmt: (v) => v === 0 ? 'Off' : v + ' of 15' },
+  mode4: { group: 'keys', label: 'Key 4: works as', kind: 'seg', opts: MODES },
+  bright: { group: 'screen', label: 'Brightness', kind: 'range', fmt: (v) => v + ' of 8',
+            help: 'Screen and key lights.' },
+  dim:    { group: 'screen', label: 'Dim when untouched for', kind: 'range',
+            fmt: (v) => v === 0 ? 'Never' : (v * 10) + ' s' },
+  gain_xlr:  { label: 'XLR mic gain', fmt: dB },
+  gain_jack: { label: '3.5 mm mic gain', fmt: dB },
+  rate:  { label: 'Codec bit rate', fmt: (v) => (v / 1000) + ' kb/s', step: 1000 },
+  cx:    { label: 'Codec complexity', fmt: (v) => String(v) },
+  fec:   { label: 'Loss recovery', kind: 'seg', opts: ['Off', 'On'] },
+  vbr:   { label: 'Variable bit rate', kind: 'seg', opts: ['Off', 'On'] },
+  band:  { label: 'Audio up to', kind: 'select', fmt: (v) => (v / 1000) + ' kHz', choices: [4000, 6000, 8000] },
+  depth: { label: 'Playout buffer', fmt: (v) => v + ' frame' + (v === 1 ? '' : 's') + ' (' + v * 20 + ' ms)' },
+};
+const GROUPS = [
+  ['sound', 'Sound', ''],
+  ['keys', 'Talk keys', 'Latch: tap on, tap off. Hold: talk while held. Auto: a tap latches, a hold talks while held.'],
+  ['screen', 'Screen', ''],
+];
+const ORDER = Object.keys(VIEW);
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+/* Each change is saved on its own as soon as it is made. */
+async function store(s, value, shown) {
+  s.value = value;
+  const r = await post('/api/settings', { [s.key]: String(value) });
+  shown.classList.toggle('saved', r.ok);
+  if (!r.ok) shown.textContent = 'not saved';
+  else setTimeout(() => shown.classList.remove('saved'), 1200);
+}
+
+function control(s) {
+  const v = VIEW[s.key] || { label: s.key };
+  const kind = v.kind || (v.choices ? 'select' : 'range');
+  const fmt = v.fmt || ((x) => String(x));
+  const row = el('div', 'set');
+  const top = el('div', 'top');
+  const shown = el('span', 'v', kind === 'range' ? fmt(s.value) : '');
+  top.append(el('span', 'k', v.label), shown);
+  row.append(top);
+  if (kind === 'range') {
+    const i = el('input');
+    i.type = 'range'; i.min = s.min; i.max = s.max; i.step = v.step || 1; i.value = s.value;
+    i.setAttribute('aria-label', v.label);
+    i.oninput = () => { shown.textContent = fmt(Number(i.value)); };
+    i.onchange = () => store(s, Number(i.value), shown);
+    row.append(i);
+  } else if (kind === 'seg') {
+    const seg = el('div', 'seg');
+    v.opts.forEach((name, n) => {
+      const b = el('button', n === s.value - s.min ? 'on' : '', name);
+      b.type = 'button';
+      b.onclick = () => {
+        seg.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
+        b.classList.add('on');
+        store(s, s.min + n, shown);
+      };
+      seg.append(b);
+    });
+    row.append(seg);
+  } else {
+    const sel = el('select');
+    for (const c of v.choices) {
+      const o = el('option', '', fmt(c)); o.value = c; o.selected = c === s.value; sel.append(o);
+    }
+    sel.onchange = () => store(s, Number(sel.value), shown);
+    row.append(sel);
+  }
+  const help = v.help || (VIEW[s.key] ? '' : s.help);
+  if (help) row.append(el('div', 'h', help));
+  return row;
+}
+
 async function loadSettings() {
   settings = await (await fetch('/api/settings')).json();
   const box = $('settings');
-  box.replaceChildren(...settings.map((s) => {
-    const d = document.createElement('div'); d.className = 'set';
-    const k = document.createElement('div'); k.className = 'k'; k.textContent = s.key;
-    const h = document.createElement('div'); h.className = 'h';
-    h.textContent = s.help + ' (' + s.min + ' to ' + s.max + ', default ' + s.def + ')';
-    const i = document.createElement('input');
-    i.type = 'number'; i.min = s.min; i.max = s.max; i.value = s.value; i.id = 'set-' + s.key;
-    d.append(k, h, i);
-    return d;
-  }));
+  const out = [];
+  settings.sort((a, b) => (ORDER.indexOf(a.key) + 1 || 999) - (ORDER.indexOf(b.key) + 1 || 999));
+  for (const [g, title, note] of GROUPS) {
+    const sec = el('section');
+    sec.append(el('h2', '', title));
+    if (note) sec.append(el('p', 'warn', note));
+    settings.filter((s) => VIEW[s.key] && VIEW[s.key].group === g).forEach((s) => sec.append(control(s)));
+    out.push(sec);
+  }
+  const adv = settings.filter((s) => !VIEW[s.key] || !VIEW[s.key].group);
+  if (adv.length) {
+    const sec = el('section');
+    const d = el('details', 'adv');
+    d.append(el('summary', '', 'Advanced audio'));
+    d.append(el('p', 'warn', 'Codec and microphone settings tuned on the bench. Leave these unless you know why.'));
+    adv.forEach((s) => d.append(control(s)));
+    const reset = el('button', 'plain', 'Put these back to their defaults');
+    reset.type = 'button';
+    reset.onclick = async () => {
+      const data = {};
+      adv.forEach((s) => { data[s.key] = String(s.def); });
+      await post('/api/settings', data);
+      loadSettings();
+    };
+    d.append(reset);
+    sec.append(d);
+    out.push(sec);
+  }
+  box.replaceChildren(...out);
 }
 
 async function saveName() { say('name-msg', await post('/api/name', { name: $('name').value })); loadStatus(); }
@@ -160,17 +284,6 @@ async function unpair() {
   if (!confirm('Forget this pack\'s network?')) return;
   say('pair-msg', await post('/api/pair', { clear: '1' }));
   loadStatus();
-}
-
-async function saveSettings() {
-  const data = {};
-  for (const s of settings) {
-    const v = $('set-' + s.key).value.trim();
-    if (v !== '' && Number(v) !== s.value) data[s.key] = v;
-  }
-  if (Object.keys(data).length === 0) { say('set-msg', { ok: true, msg: 'nothing changed' }); return; }
-  say('set-msg', await post('/api/settings', data));
-  loadSettings();
 }
 
 function update() {
