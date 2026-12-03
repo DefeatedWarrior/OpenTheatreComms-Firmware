@@ -15,6 +15,9 @@
 #include "audio.h"
 #include "bench.h"
 #include "frame_test.h"
+#include "device.h"
+#include "esp_ota_ops.h"
+#include "setup_mode.h"
 #include "pack_settings.h"
 #include "radio.h"
 #include "ui_task.h"
@@ -257,7 +260,7 @@ static int cmd_off(int argc, char **argv)
     return 0;
 }
 
-static void start_console(void)
+static void start_console(bool show)
 {
     esp_console_repl_t *repl = NULL;
     esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
@@ -271,12 +274,15 @@ static void start_console(void)
         {.command = "set", .help = "Change a setting and keep it: set <name> <value>, set defaults", .func = cmd_set},
         {.command = "off", .help = "Switch the pack off", .func = cmd_off},
     };
-    for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) {
+    for (size_t i = 0; i < sizeof cmds / sizeof cmds[0] && show; i++) {
         ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
     }
-    bench_register();
-    frame_test_register();
-    radio_register();
+    if (show) {
+        bench_register();
+        frame_test_register();
+        radio_register();
+    }
+    device_register();
     ui_register();
     esp_console_register_help_command();
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
@@ -379,6 +385,17 @@ void app_main(void)
     }
 
     pack_settings_init();
+    device_init();
+
+    if (device_setup_requested()) {
+        /* Setup mode: no audio or radio, the hotspot instead (setup_mode.c). */
+        setup_mode_start(&bus, &exp_main);
+        start_console(false);
+        for (;;) {
+            button_poll((uint32_t)esp_log_timestamp());
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    }
     /* A fault in audio is reported, not fatal: the console stays up to investigate. Jack sense
      * has not run yet, so "by jack sense" starts on the XLR headset and switches if needed. */
     audio_settings_t initial;
@@ -392,11 +409,16 @@ void app_main(void)
     radio_start();
     ui_start(&bus, &exp_main);
     jack_sense_init();
-    start_console();
+    start_console(true);
     ESP_LOGI(TAG, "beltpack: type 'help'. Side button: tap = flashlight, hold = off.");
 
     uint32_t tick = 0;
     otc_link_state_t last_state = OTC_LINK_SCAN;
+    /* A new firmware runs on trial: if it has not lasted this long, the next start goes back to
+     * the old one (rollback, partitions.csv). */
+    esp_ota_img_states_t ota_state;
+    bool on_trial = esp_ota_get_state_partition(esp_ota_get_running_partition(), &ota_state) == ESP_OK &&
+                    ota_state == ESP_OTA_IMG_PENDING_VERIFY;
     for (;;) {
         uint32_t now = (uint32_t)(esp_log_timestamp());
         button_poll(now);
@@ -412,6 +434,11 @@ void app_main(void)
         }
         if (tick % 10 == 0) {
             jack_sense_poll();
+        }
+        if (on_trial && tick == 10000 / 20) {
+            on_trial = false;
+            esp_ota_mark_app_valid_cancel_rollback();
+            ESP_LOGI(TAG, "new firmware has run 10 s: kept");
         }
         tick++;
         vTaskDelay(pdMS_TO_TICKS(20));

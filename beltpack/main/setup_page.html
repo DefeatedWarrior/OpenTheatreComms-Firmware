@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beltpack setup</title>
+<style>
+:root { --bg:#f6f6f4; --card:#fff; --ink:#1c1c1a; --muted:#6b6b66; --line:#deded8; --accent:#1f6feb; --bad:#c0392b; --good:#1e8449; }
+@media (prefers-color-scheme: dark) { :root { --bg:#141413; --card:#1f1f1d; --ink:#ececea; --muted:#9a9a94; --line:#33332f; --accent:#5b9bff; --bad:#ff7b6b; --good:#5fd38d; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system, system-ui, sans-serif; }
+main { max-width:560px; margin:0 auto; padding:16px; }
+h1 { font-size:22px; margin:8px 0 2px; }
+.sub { color:var(--muted); margin:0 0 16px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:0 0 14px; }
+h2 { font-size:17px; margin:0 0 10px; }
+label { display:block; font-size:14px; color:var(--muted); margin:10px 0 4px; }
+input, select { width:100%; font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); }
+input[type=file] { padding:7px; }
+button { font:inherit; padding:9px 16px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; margin-top:12px; cursor:pointer; }
+button.plain { background:transparent; color:var(--accent); }
+button.danger { border-color:var(--bad); background:transparent; color:var(--bad); }
+button:disabled { opacity:.5; }
+.row { display:flex; gap:8px; flex-wrap:wrap; }
+.msg { font-size:14px; margin-top:8px; min-height:1em; word-break:break-all; }
+.msg.ok { color:var(--good); } .msg.bad { color:var(--bad); }
+dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:0; font-size:14px; }
+dt { color:var(--muted); } dd { margin:0; word-break:break-all; }
+.set { border-top:1px solid var(--line); padding:8px 0; }
+.set:first-child { border-top:0; }
+.set .k { font-weight:600; } .set .h { color:var(--muted); font-size:13px; }
+.set input { margin-top:4px; }
+progress { width:100%; height:10px; margin-top:10px; }
+details summary { cursor:pointer; color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+<h1>Beltpack setup</h1>
+<p class="sub" id="who">Loading…</p>
+
+<section>
+  <h2>Name</h2>
+  <label for="name">Shown on the pack until the base gives it one (up to 12 characters)</label>
+  <input id="name" maxlength="12" autocomplete="off">
+  <button onclick="saveName()">Save name</button>
+  <div class="msg" id="name-msg"></div>
+</section>
+
+<section>
+  <h2>Network pairing</h2>
+  <p class="sub" id="pair-state" style="margin:0"></p>
+  <label for="net">Network ID (from the base)</label>
+  <input id="net" inputmode="numeric" placeholder="1 to 65535">
+  <label for="key">Network key (32 hex digits, from the base)</label>
+  <input id="key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 00112233445566778899aabbccddeeff">
+  <div class="row">
+    <button onclick="pair(false)">Pair</button>
+    <button class="plain" onclick="pair(true)">Make a new network</button>
+    <button class="plain" onclick="unpair()">Forget pairing</button>
+  </div>
+  <div class="msg" id="pair-msg"></div>
+</section>
+
+<section>
+  <h2>Settings</h2>
+  <div id="settings">Loading…</div>
+  <button onclick="saveSettings()">Save settings</button>
+  <div class="msg" id="set-msg"></div>
+</section>
+
+<section>
+  <h2>Firmware update</h2>
+  <label for="fw">Choose beltpack.bin</label>
+  <input id="fw" type="file" accept=".bin,application/octet-stream">
+  <button id="fw-go" onclick="update()">Install</button>
+  <progress id="fw-bar" max="100" value="0" hidden></progress>
+  <div class="msg" id="fw-msg"></div>
+</section>
+
+<section>
+  <h2>Status</h2>
+  <dl id="status"></dl>
+</section>
+
+<section>
+  <h2>Finish</h2>
+  <p class="sub" style="margin:0">Pairing takes effect when the pack restarts into the show.</p>
+  <button onclick="done()">Done: restart into the show</button>
+  <details style="margin-top:14px">
+    <summary>Factory reset</summary>
+    <p class="sub">Erases every setting, the name and the pairing, then restarts.</p>
+    <button class="danger" onclick="reset()">Erase everything</button>
+  </details>
+  <div class="msg" id="end-msg"></div>
+</section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let settings = [];
+
+function say(id, r) {
+  const el = $(id);
+  el.textContent = r.msg;
+  el.className = 'msg ' + (r.ok ? 'ok' : 'bad');
+}
+
+async function post(url, data) {
+  try {
+    const r = await fetch(url, { method: 'POST', body: new URLSearchParams(data) });
+    return await r.json();
+  } catch (e) {
+    return { ok: false, msg: 'no answer from the pack' };
+  }
+}
+
+async function loadStatus() {
+  const s = await (await fetch('/api/status')).json();
+  $('who').textContent = (s.name || 'Unnamed pack') + ' · firmware ' + s.version;
+  if (document.activeElement !== $('name')) $('name').value = s.name;
+  $('pair-state').textContent = s.paired ? 'Paired to network ' + s.net_id + '.' : 'Not paired: on the development network.';
+  const rows = [
+    ['Firmware', s.version], ['Built', s.built], ['ESP-IDF', s.idf], ['Running from', s.slot],
+    ['Pack ID', s.id], ['Battery', s.battery < 0 ? 'unknown' : s.battery + ' %'],
+    ['Last start', s.last_start], ['Up for', s.uptime_s + ' s'], ['Free memory', s.heap_free + ' bytes'],
+  ];
+  $('status').replaceChildren(...rows.flatMap(([k, v]) => {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = v;
+    return [dt, dd];
+  }));
+}
+
+async function loadSettings() {
+  settings = await (await fetch('/api/settings')).json();
+  const box = $('settings');
+  box.replaceChildren(...settings.map((s) => {
+    const d = document.createElement('div'); d.className = 'set';
+    const k = document.createElement('div'); k.className = 'k'; k.textContent = s.key;
+    const h = document.createElement('div'); h.className = 'h';
+    h.textContent = s.help + ' (' + s.min + ' to ' + s.max + ', default ' + s.def + ')';
+    const i = document.createElement('input');
+    i.type = 'number'; i.min = s.min; i.max = s.max; i.value = s.value; i.id = 'set-' + s.key;
+    d.append(k, h, i);
+    return d;
+  }));
+}
+
+async function saveName() { say('name-msg', await post('/api/name', { name: $('name').value })); loadStatus(); }
+
+async function pair(fresh) {
+  const data = { net_id: $('net').value.trim() };
+  if (fresh) data.new = '1'; else data.key = $('key').value.trim().replace(/\s/g, '');
+  say('pair-msg', await post('/api/pair', data));
+  loadStatus();
+}
+
+async function unpair() {
+  if (!confirm('Forget this pack\'s network?')) return;
+  say('pair-msg', await post('/api/pair', { clear: '1' }));
+  loadStatus();
+}
+
+async function saveSettings() {
+  const data = {};
+  for (const s of settings) {
+    const v = $('set-' + s.key).value.trim();
+    if (v !== '' && Number(v) !== s.value) data[s.key] = v;
+  }
+  if (Object.keys(data).length === 0) { say('set-msg', { ok: true, msg: 'nothing changed' }); return; }
+  say('set-msg', await post('/api/settings', data));
+  loadSettings();
+}
+
+function update() {
+  const f = $('fw').files[0];
+  if (!f) { say('fw-msg', { ok: false, msg: 'choose a file first' }); return; }
+  const xhr = new XMLHttpRequest();
+  const bar = $('fw-bar');
+  bar.hidden = false; bar.value = 0;
+  $('fw-go').disabled = true;
+  say('fw-msg', { ok: true, msg: 'sending…' });
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable) bar.value = 100 * e.loaded / e.total; };
+  xhr.onload = () => {
+    let r; try { r = JSON.parse(xhr.responseText); } catch (e) { r = { ok: false, msg: 'unexpected answer' }; }
+    say('fw-msg', r);
+    $('fw-go').disabled = r.ok;
+  };
+  xhr.onerror = () => { say('fw-msg', { ok: false, msg: 'the upload broke off' }); $('fw-go').disabled = false; };
+  xhr.open('POST', '/api/update');
+  xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+  xhr.send(f);
+}
+
+async function done() { say('end-msg', await post('/api/done', {})); }
+
+async function reset() {
+  if (!confirm('Erase all settings, the name and the pairing?')) return;
+  say('end-msg', await post('/api/factory_reset', { confirm: 'yes' }));
+}
+
+loadStatus(); loadSettings();
+setInterval(() => loadStatus().catch(() => {}), 5000);
+</script>
+</body>
+</html>

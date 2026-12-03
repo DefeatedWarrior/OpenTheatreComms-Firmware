@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "otc/ui.h"
+#include "otc/ui_setup.h"
 #include "otc_test.h"
 
 static otc_ui_t ui;
@@ -526,6 +527,45 @@ static void test_confirm(void)
     CHECK_EQ(action, OTC_UI_ACTION_SETUP);
 }
 
+/* Setup mode's screen: the QR code on a lit square, the hotspot's name and password beside it. */
+static void test_setup_screen(void)
+{
+    static otc_ui_setup_t s;
+    otc_fb_t fb;
+    memset(&s, 0, sizeof s);
+    s.ssid = "OTC-A1B2C3";
+    s.password = "k7mpx2qa";
+    s.address = "10.0.0.1";
+    s.line = "1 connected";
+    s.qr_size = 29;
+    for (int y = 0; y < 29; y++) {
+        for (int x = 0; x < 29; x++) {
+            /* finder patterns in three corners, a checker in between */
+            int fx = x < 7 ? x : x >= 22 ? x - 22 : -1, fy = y < 7 ? y : y >= 22 ? y - 22 : -1;
+            bool finder = fx >= 0 && fy >= 0 && !(x >= 22 && y >= 22);
+            bool dark = finder ? (fx == 0 || fx == 6 || fy == 0 || fy == 6 || (fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4))
+                               : ((x + y) % 3 == 0);
+            otc_ui_setup_qr_set(&s, x, y, dark);
+        }
+    }
+    otc_ui_draw_setup(&s, &fb);
+    CHECK(otc_fb_get(&fb, 0, 0));   /* quiet zone lit */
+    CHECK(otc_fb_get(&fb, 63, 63));
+    CHECK(!otc_fb_get(&fb, 3, 3));  /* the top-left finder's corner, dark: (64 - 58) / 2 = 3 */
+    CHECK(otc_fb_get(&fb, 5, 5));   /* inside the finder's ring, lit */
+    CHECK(lit(&fb, 67, 9, 60, 8) > 20); /* the SSID */
+    CHECK(lit(&fb, 67, 28, 60, 8) > 20); /* the password */
+    if (getenv("OTC_UI_DUMP")) {
+        printf("-- setup mode screen\n");
+        for (int y = 0; y < OTC_FB_HEIGHT; y++) {
+            for (int x = 0; x < OTC_FB_WIDTH; x++) {
+                putchar(otc_fb_get(&fb, x, y) ? '#' : '.');
+            }
+            putchar('\n');
+        }
+    }
+}
+
 int main(void)
 {
     test_dials_follow_last_key();
@@ -541,5 +581,6 @@ int main(void)
     test_talk_off();
     test_screens();
     test_confirm();
+    test_setup_screen();
     return TEST_RESULT();
 }

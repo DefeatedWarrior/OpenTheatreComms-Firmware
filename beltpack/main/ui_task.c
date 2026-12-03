@@ -24,7 +24,9 @@
 #include "otc/drv/max17048.h"
 #include "otc/drv/sh1106.h"
 #include "otc/drv/tca9555.h"
+#include "device.h"
 #include "otc/ui.h"
+#include "otc/ui_setup.h"
 #include "pack_settings.h"
 #include "radio.h"
 
@@ -56,6 +58,11 @@ static otc_max17048_reading_t last_reading;
 static bool have_reading;
 static uint16_t main_pins = 0xffff;
 static otc_fb_t fb, shown;
+
+/* Setup mode: the screen it shows instead of the show's UI, and where its status line comes from. */
+static const otc_ui_setup_t *setup_screen;
+static void (*setup_line)(char *buf, size_t size);
+#define SETUP_EXIT_MS 2000 /* Back held this long leaves setup mode */
 
 static StackType_t task_stack[UI_STACK_BYTES / sizeof(StackType_t)];
 static StaticTask_t task_tcb;
@@ -262,10 +269,77 @@ static void show_lights(const otc_ui_out_t *out)
 
 /* --- the task --- */
 
+static void read_gauge(void)
+{
+    otc_max17048_reading_t r;
+    if (gauge_ok && otc_max17048_read(&gauge, &r) == OTC_OK) {
+        last_reading = r;
+        have_reading = true;
+    }
+}
+
+int ui_battery_pct(void)
+{
+    if (!have_reading) {
+        return -1;
+    }
+    int pct = last_reading.soc_tenths / 10;
+    return pct > 100 ? 100 : pct;
+}
+
+/* Setup mode: the hotspot screen, lights off, Back held to leave. */
+static void setup_task_loop(void)
+{
+    static otc_fb_t sfb, sshown;
+    static otc_ui_setup_t s;
+    char line[24];
+    uint32_t back_since = 0, last_gauge = 0;
+    bool back_was = false;
+    if (leds_ok) {
+        otc_lp5024_all_off(&leds, 1);
+    }
+    if (oled_ok) {
+        otc_sh1106_set_contrast(&oled, 0xff);
+    }
+    TickType_t wake = xTaskGetTickCount();
+    for (;;) {
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(100));
+        uint32_t now = (uint32_t)esp_log_timestamp();
+        otc_ui_input_t in = {0};
+        otc_ui_status_t st = {0};
+        read_inputs(&in, &st);
+        if (in.back && !back_was) {
+            back_since = now;
+        }
+        back_was = in.back;
+        if (in.back && now - back_since >= SETUP_EXIT_MS) {
+            device_restart(); /* back to the show */
+        }
+        if (now - last_gauge >= GAUGE_EVERY_MS) {
+            last_gauge = now;
+            read_gauge();
+        }
+        if (!oled_ok) {
+            continue;
+        }
+        s = *setup_screen;
+        line[0] = '\0';
+        setup_line(line, sizeof line);
+        s.line = line;
+        otc_ui_draw_setup(&s, &sfb);
+        if (memcmp(&sfb, &sshown, sizeof sfb) != 0 && otc_sh1106_show(&oled, &sfb) == OTC_OK) {
+            sshown = sfb;
+        }
+    }
+}
+
 static void ui_task(void *arg)
 {
     (void)arg;
     hardware_init();
+    if (setup_screen) {
+        setup_task_loop();
+    }
     dials_init();
     gpio_set_level(BP_GPIO_VIBRATION, 0);
 
@@ -302,7 +376,8 @@ static void ui_task(void *arg)
         radio_get_status(&rs);
         radio_into_status(&rs, &st);
         memcpy(st.talker, rs.talkers, sizeof st.talker);
-        snprintf(st.name, sizeof st.name, "%.*s", OTC_UI_NAME_MAX, rs.name);
+        /* The base's name for this pack wins; until it sends one, the pack's own. */
+        snprintf(st.name, sizeof st.name, "%.*s", OTC_UI_NAME_MAX, rs.name[0] ? rs.name : device_name());
         if (rs.talk_off_count != talk_off_seen) {
             talk_off_seen = rs.talk_off_count;
             otc_ui_talk_off(&ui, rs.talk_off_keys);
@@ -348,13 +423,18 @@ static void ui_task(void *arg)
             unsaved |= 1u << ps;
             last_change = now;
         }
-        if (unsaved && now - last_change >= SAVE_AFTER_MS) {
+        if (unsaved && (now - last_change >= SAVE_AFTER_MS || out.action == OTC_UI_ACTION_SETUP)) {
             for (int ps = 0; ps < PS_COUNT; ps++) {
                 if (unsaved & (1u << ps)) {
                     otc_settings_set(pack_settings(), ps, pack_settings()->values[ps]);
                 }
             }
             unsaved = 0;
+        }
+        if (out.action == OTC_UI_ACTION_SETUP) {
+            device_restart_into_setup();
+        } else if (out.action == OTC_UI_ACTION_FACTORY_RESET) {
+            device_factory_reset();
         }
 
         /* To the radio, only what changed; a full queue is tried again next tick. */
@@ -428,6 +508,14 @@ void ui_register(void)
 {
     const esp_console_cmd_t cmd = {.command = "battery", .help = "Fuel gauge and charger", .func = cmd_battery};
     ESP_ERROR_CHECK(esp_console_cmd_register(&cmd));
+}
+
+void ui_start_setup(otc_i2c_t *i2c, otc_tca9555_t *main_expander, const otc_ui_setup_t *screen,
+                    void (*line)(char *buf, size_t size))
+{
+    setup_screen = screen;
+    setup_line = line;
+    ui_start(i2c, main_expander);
 }
 
 void ui_start(otc_i2c_t *i2c, otc_tca9555_t *main_expander)
