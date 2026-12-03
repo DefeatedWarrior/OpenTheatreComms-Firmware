@@ -28,3 +28,19 @@ CONFIG_SPIRAM_SPEED_80M=y
 # cache off.
 CONFIG_GPTIMER_ISR_IRAM_SAFE=y
 CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM=y
+
+# Two app slots (partitions.csv) for updates from setup mode; a new firmware must mark itself
+# good (main.c, after it has run a while) or the bootloader goes back to the old one.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Setup mode's web pages: room for the longer headers phones send to a captive portal.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# Wi-Fi only runs in setup mode, where speed does not matter: keep its code out of internal
+# RAM, which the radio and audio need.
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_LWIP_IRAM_OPTIMIZATION=n
