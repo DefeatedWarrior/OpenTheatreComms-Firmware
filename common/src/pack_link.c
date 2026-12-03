@@ -63,6 +63,28 @@ static void go_scan(otc_pack_link_t *l)
     /* pack_id and slot are kept: after a short outage the base may still hold our slot. */
 }
 
+void otc_pack_link_pair_start(otc_pack_link_t *l, const uint8_t pub[OTC_PAIR_PUB_BYTES])
+{
+    memcpy(l->pair_pub, pub, OTC_PAIR_PUB_BYTES);
+    l->pairing = true;
+    l->pair_answered = false;
+    l->pair_name[0] = '\0';
+    l->have_session = false;
+    l->pack_id = OTC_PACK_ID_NONE;
+    l->nonce = 0;
+    l->cell_id = 0;
+    go_scan(l);
+}
+
+void otc_pack_link_pair_stop(otc_pack_link_t *l)
+{
+    l->pairing = false;
+    l->pack_id = OTC_PACK_ID_NONE;
+    l->have_session = false;
+    l->nonce = 0;
+    go_scan(l);
+}
+
 static void go_join(otc_pack_link_t *l)
 {
     l->state = OTC_LINK_JOIN;
@@ -72,7 +94,7 @@ static void go_join(otc_pack_link_t *l)
 
 static void go_connected(otc_pack_link_t *l, uint8_t pack_id, uint8_t slot, bool fresh)
 {
-    if (fresh) {
+    if (fresh && !l->pairing) {
         uint8_t key[OTC_KEY_BYTES];
         otc_session_key(l->cfg.key, l->cfg.uid, l->nonce, l->join_frame, pack_id, key);
         otc_aes_init(&l->session, key);
@@ -115,14 +137,30 @@ static bool take_beacon(otc_pack_link_t *l, const otc_radio_result_t *res, uint8
     if (res->kind != OTC_RES_RX_OK) {
         return false;
     }
-    size_t len = otc_beacon_open(res->data, res->len, l->cfg.key);
-    if (len == 0u) {
-        l->stats.bad_tags++; /* another network's, or forged */
+    size_t len;
+    if (l->pairing) {
+        /* No key yet: the tag cannot be checked, only stepped over. */
+        len = res->len > OTC_TAG_BYTES ? res->len - OTC_TAG_BYTES : 0u;
+    } else {
+        len = otc_beacon_open(res->data, res->len, l->cfg.key);
+        if (len == 0u) {
+            l->stats.bad_tags++; /* another network's, or forged */
+            return false;
+        }
+    }
+    uint16_t want_net = l->pairing ? l->pair_net_id : l->cfg.net_id;
+    if (!otc_beacon_decode(&b, res->data, len) || b.version != OTC_PROTO_VERSION ||
+        (b.net_id != want_net && !(l->pairing && l->state == OTC_LINK_SCAN))) {
         return false;
     }
-    if (!otc_beacon_decode(&b, res->data, len) ||
-        b.version != OTC_PROTO_VERSION || b.net_id != l->cfg.net_id) {
-        return false;
+    bool pair_open = b.has_ctrl && b.ctrl.type == OTC_CTRL_PAIR_OPEN;
+    if (l->pairing && l->state == OTC_LINK_SCAN && !pair_open) {
+        return false; /* only a base in pairing mode */
+    }
+    if (l->pairing && pair_open) {
+        uint8_t n = b.ctrl.len < OTC_NAME_MAX_BYTES ? b.ctrl.len : (uint8_t)OTC_NAME_MAX_BYTES;
+        memcpy(l->pair_name, b.ctrl.data, n);
+        l->pair_name[n] = '\0';
     }
     if (l->state == OTC_LINK_SCAN) {
         uint32_t seed = otc_hop_seed(b.net_id, b.cell_id);
@@ -141,6 +179,9 @@ static bool take_beacon(otc_pack_link_t *l, const otc_radio_result_t *res, uint8
         }
         l->cell_id = b.cell_id;
         l->hop_seed = seed;
+        if (l->pairing) {
+            l->pair_net_id = b.net_id;
+        }
     } else if (b.cell_id != l->cell_id || channel_of(l, b.frame) != heard_on) {
         return false; /* another cell that happens to be on this channel */
     } else if (b.frame != l->frame) {
@@ -167,11 +208,26 @@ static bool join_answer(otc_pack_link_t *l, otc_join_ack_t *a)
            b->slot_pack[a->slot] == a->pack_id && a->pack_id != OTC_PACK_ID_NONE;
 }
 
+static bool pair_slot_answer(otc_pack_link_t *l, otc_pair_slot_t *a)
+{
+    const otc_beacon_t *b = &l->beacon;
+    return l->nonce != 0u && b->has_ctrl && b->ctrl.type == OTC_CTRL_PAIR_SLOT &&
+           otc_pair_slot_decode(a, b->ctrl.data, b->ctrl.len) && a->nonce == l->nonce &&
+           memcmp(a->uid, l->cfg.uid, OTC_UID_BYTES) == 0 && a->slot < b->layout.n_slots &&
+           b->slot_pack[a->slot] == a->pack_id;
+}
+
 /* After this frame's beacon was heard: what else to do this frame. */
 static void after_beacon(otc_pack_link_t *l)
 {
     const otc_beacon_t *b = &l->beacon;
-    if (l->state == OTC_LINK_JOIN) {
+    if (l->state == OTC_LINK_JOIN && l->pairing) {
+        otc_pair_slot_t a;
+        if (pair_slot_answer(l, &a)) {
+            l->stats.joins_accepted++;
+            go_connected(l, a.pack_id, a.slot, true);
+        }
+    } else if (l->state == OTC_LINK_JOIN) {
         otc_join_ack_t a;
         if (join_answer(l, &a)) {
             l->stats.joins_accepted++;
@@ -231,14 +287,30 @@ void otc_pack_link_next(otc_pack_link_t *l, uint32_t now_us, otc_radio_op_t *op)
     case PL_PHASE_JOIN: {
         l->nonce = l->hooks.random(l->hooks.ctx) | 1u; /* never 0: 0 means "no request out" */
         l->join_frame = l->frame;
-        otc_join_req_t r = {.version = OTC_PROTO_VERSION, .net_id = l->cfg.net_id, .nonce = l->nonce};
-        memcpy(r.uid, l->cfg.uid, OTC_UID_BYTES);
-        size_t n = otc_join_req_encode(l->tx, sizeof l->tx, &r, l->cfg.key, l->frame);
+        size_t n;
+        if (l->pairing) {
+            otc_pair_hello_t h = {.version = OTC_PROTO_VERSION, .net_id = l->pair_net_id, .nonce = l->nonce};
+            memcpy(h.uid, l->cfg.uid, OTC_UID_BYTES);
+            n = otc_pair_hello_encode(l->tx, sizeof l->tx, &h);
+            l->stats.pair_hellos++;
+        } else {
+            otc_join_req_t r = {.version = OTC_PROTO_VERSION, .net_id = l->cfg.net_id, .nonce = l->nonce};
+            memcpy(r.uid, l->cfg.uid, OTC_UID_BYTES);
+            n = otc_join_req_encode(l->tx, sizeof l->tx, &r, l->cfg.key, l->frame);
+        }
         *op = (otc_radio_op_t){.kind = OTC_OP_TX, .channel = ch, .antenna = ant, .at_us = l->plan.join_us,
                                .data = l->tx, .len = (uint8_t)n};
         return;
     }
     case PL_PHASE_UP: {
+        if (l->pairing) {
+            otc_pair_up_t pu = {.pack_id = l->pack_id, .seq = (uint16_t)l->frame};
+            memcpy(pu.pub, l->pair_pub, sizeof pu.pub);
+            size_t pn = otc_pair_up_encode(l->tx, sizeof l->tx, &pu);
+            *op = (otc_radio_op_t){.kind = OTC_OP_TX, .channel = ch, .antenna = ant, .at_us = l->plan.up_us,
+                                   .data = l->tx, .len = (uint8_t)pn};
+            return;
+        }
         otc_uplink_t u;
         memset(&u, 0, sizeof u);
         l->hooks.fill_uplink(l->hooks.ctx, l->frame, &u);
@@ -277,8 +349,32 @@ static void antenna_heard(otc_pack_link_t *l, uint8_t ant, bool heard, int16_t r
     l->ant_rssi_q4[ant] += (target - l->ant_rssi_q4[ant]) / 8;
 }
 
+static void pair_downlink_result(otc_pack_link_t *l, const otc_radio_result_t *res)
+{
+    otc_pair_down_t d;
+    bool ok = res->kind == OTC_RES_RX_OK && otc_pair_down_decode(&d, res->data, res->len) &&
+              d.pack_id == l->pack_id && d.seq == (uint16_t)l->frame;
+    l->down_history = (uint16_t)((uint32_t)l->down_history << 1 | (ok ? 0u : 1u));
+    if (!ok) {
+        l->stats.downlinks_lost++;
+        return;
+    }
+    l->stats.downlinks++;
+    l->down_rssi_step = otc_rssi_to_step(res->rssi_dbm);
+    if (d.has_answer && !l->pair_answered) {
+        l->pair_answered = true;
+        if (l->hooks.on_pair_answer != NULL) {
+            l->hooks.on_pair_answer(l->hooks.ctx, l->pair_net_id, d.answer);
+        }
+    }
+}
+
 static void downlink_result(otc_pack_link_t *l, const otc_radio_result_t *res)
 {
+    if (l->pairing) {
+        pair_downlink_result(l, res);
+        return;
+    }
     otc_downlink_t d;
     size_t len = 0;
     if (res->kind == OTC_RES_RX_OK && res->len <= sizeof l->rx) {

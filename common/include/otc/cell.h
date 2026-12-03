@@ -7,6 +7,10 @@
  * base runs) and a free slot; a pack not heard for drop_frames loses its slot. Join answers
  * ride in the next few beacons. Each slot has its own control-message channel.
  *
+ * Pairing (pair.h): while open, the beacon says so and the join slot also takes pairing
+ * hellos. A pack that says hello gets a slot as if it had joined, but that slot carries its
+ * public key up and the base's answer down instead of audio, with no session key.
+ *
  * Driven exactly like the pack's link (radio_op.h): otc_cell_next(), carry it out,
  * otc_cell_done(), repeat. The base's clock is the cell's reference: frame f starts at
  * start_us + 20000 * (f - first frame) in its own microseconds.
@@ -60,6 +64,11 @@ typedef struct {
     void (*on_leave)(void *ctx, uint8_t slot, uint8_t pack_id);
     /* A new control message from the pack in `slot`. */
     void (*on_ctrl)(void *ctx, uint8_t slot, uint8_t pack_id, const otc_ctrl_block_t *b);
+    /* A pack in a pairing slot sent its public key (once per pairing). Work out the answer
+     * away from the radio (X25519 takes milliseconds) and give it with otc_cell_pair_answer().
+     * May be NULL when pairing is never opened. */
+    void (*on_pair_request)(void *ctx, uint8_t slot, uint8_t pack_id, const uint8_t uid[OTC_UID_BYTES],
+                            const uint8_t pub[OTC_PAIR_PUB_BYTES]);
 } otc_cell_hooks_t;
 
 typedef struct {
@@ -71,6 +80,10 @@ typedef struct {
     uint8_t rssi_step;
     otc_aes_t session; /* the key of the pack's latest join (crypto.h) */
     otc_ctrl_t ctrl;
+    bool pairing;     /* a pairing slot: no audio, no session */
+    bool pair_asked;  /* its public key has been passed on */
+    bool has_answer;
+    uint8_t answer[OTC_PAIR_ANSWER_LEN];
 } otc_cell_slot_t;
 
 typedef struct {
@@ -80,6 +93,7 @@ typedef struct {
     uint32_t bad_tags; /* uplinks that failed their check (forged, or an old key) */
     uint32_t downlinks, skipped;
     uint32_t leaves;
+    uint32_t pair_hellos, pair_requests;
 } otc_cell_stats_t;
 
 typedef enum {
@@ -105,9 +119,16 @@ typedef struct {
     uint8_t n_ids;
     struct {
         uint8_t uid[OTC_UID_BYTES];
+        uint8_t type; /* OTC_CTRL_JOIN_ACK or OTC_CTRL_PAIR_SLOT, both 12 bytes */
         uint8_t buf[OTC_JOIN_ACK_BYTES];
         uint8_t repeats;
     } acks[OTC_CELL_ACK_QUEUE];
+    struct {
+        bool open;
+        uint32_t until; /* frame it closes at */
+        uint8_t name[OTC_NAME_MAX_BYTES];
+        uint8_t name_len;
+    } pair;
     uint8_t ack_next;
     int8_t ack_sent; /* entry in the beacon being sent, or -1 */
     otc_cell_stats_t stats;
@@ -125,6 +146,14 @@ void otc_cell_done(otc_cell_t *c, const otc_radio_result_t *res);
 /* Queue a control message to the pack with this ID. False if it has no slot or its previous
  * message is not acknowledged yet. */
 bool otc_cell_send_ctrl(otc_cell_t *c, uint8_t pack_id, uint8_t type, const uint8_t *payload, uint8_t len);
+
+/* Pairing mode for `frames` frames, the base's name in the beacon. Again to extend it. */
+void otc_cell_pair_open(otc_cell_t *c, uint32_t frames, const char *name);
+void otc_cell_pair_close(otc_cell_t *c);
+bool otc_cell_pair_is_open(const otc_cell_t *c);
+/* The answer to the pack in pairing slot `slot` (pair.h's otc_pair_answer_make). False if
+ * that slot is no longer a pairing slot. */
+bool otc_cell_pair_answer(otc_cell_t *c, uint8_t slot, const uint8_t answer[OTC_PAIR_ANSWER_LEN]);
 
 /* The slot a pack is in, or -1. */
 int otc_cell_slot_of(const otc_cell_t *c, uint8_t pack_id);

@@ -100,11 +100,42 @@ static uint8_t pack_id_for(otc_cell_t *c, const uint8_t uid[OTC_UID_BYTES])
     return id;
 }
 
-static void queue_ack(otc_cell_t *c, const otc_join_ack_t *a, uint32_t nonce)
+void otc_cell_pair_open(otc_cell_t *c, uint32_t frames, const char *name)
+{
+    c->pair.open = true;
+    c->pair.until = c->frame + frames;
+    size_t n = name ? strlen(name) : 0u;
+    n = n > OTC_NAME_MAX_BYTES ? OTC_NAME_MAX_BYTES : n;
+    memcpy(c->pair.name, name ? name : "", n);
+    c->pair.name_len = (uint8_t)n;
+}
+
+void otc_cell_pair_close(otc_cell_t *c)
+{
+    c->pair.open = false;
+}
+
+bool otc_cell_pair_is_open(const otc_cell_t *c)
+{
+    return c->pair.open;
+}
+
+bool otc_cell_pair_answer(otc_cell_t *c, uint8_t slot, const uint8_t answer[OTC_PAIR_ANSWER_LEN])
+{
+    if (slot >= OTC_MAX_SLOTS || !c->slots[slot].used || !c->slots[slot].pairing) {
+        return false;
+    }
+    memcpy(c->slots[slot].answer, answer, OTC_PAIR_ANSWER_LEN);
+    c->slots[slot].has_answer = true;
+    return true;
+}
+
+/* The entry for a pack's answer: its own older one, a free one, or the next in turn. */
+static unsigned ack_entry(otc_cell_t *c, const uint8_t uid[OTC_UID_BYTES])
 {
     unsigned pick = OTC_CELL_ACK_QUEUE;
     for (unsigned i = 0; i < OTC_CELL_ACK_QUEUE && pick == OTC_CELL_ACK_QUEUE; i++) {
-        if (memcmp(c->acks[i].uid, a->uid, OTC_UID_BYTES) == 0 && c->acks[i].repeats > 0u) {
+        if (memcmp(c->acks[i].uid, uid, OTC_UID_BYTES) == 0 && c->acks[i].repeats > 0u) {
             pick = i; /* a newer request from the same pack replaces its old answer */
         }
     }
@@ -116,13 +147,70 @@ static void queue_ack(otc_cell_t *c, const otc_join_ack_t *a, uint32_t nonce)
     if (pick == OTC_CELL_ACK_QUEUE) {
         pick = c->ack_next; /* all busy: the pack will ask again */
     }
-    memcpy(c->acks[pick].uid, a->uid, OTC_UID_BYTES);
-    otc_join_ack_encode(c->acks[pick].buf, sizeof c->acks[pick].buf, a, c->cfg.key, nonce);
+    memcpy(c->acks[pick].uid, uid, OTC_UID_BYTES);
     c->acks[pick].repeats = c->cfg.ack_repeats;
+    return pick;
+}
+
+static void queue_ack(otc_cell_t *c, const otc_join_ack_t *a, uint32_t nonce)
+{
+    unsigned pick = ack_entry(c, a->uid);
+    c->acks[pick].type = OTC_CTRL_JOIN_ACK;
+    otc_join_ack_encode(c->acks[pick].buf, sizeof c->acks[pick].buf, a, c->cfg.key, nonce);
+}
+
+static void queue_pair_slot(otc_cell_t *c, const otc_pair_slot_t *s)
+{
+    unsigned pick = ack_entry(c, s->uid);
+    c->acks[pick].type = OTC_CTRL_PAIR_SLOT;
+    otc_pair_slot_encode(c->acks[pick].buf, sizeof c->acks[pick].buf, s);
+}
+
+/* A slot for this pack: its own if it has one, else a free one; -1 if none. */
+static int slot_for(otc_cell_t *c, uint8_t id)
+{
+    int slot = id == OTC_PACK_ID_NONE ? -1 : otc_cell_slot_of(c, id);
+    for (uint8_t i = 0; slot < 0 && id != OTC_PACK_ID_NONE && i < c->cfg.layout.n_slots; i++) {
+        if (!c->slots[i].used) {
+            slot = i;
+        }
+    }
+    return slot;
+}
+
+static void handle_pair_hello(otc_cell_t *c, const otc_radio_result_t *res)
+{
+    otc_pair_hello_t h;
+    if (!c->pair.open || !otc_pair_hello_decode(&h, res->data, res->len) || h.version != OTC_PROTO_VERSION ||
+        h.net_id != c->cfg.net_id) {
+        c->stats.joins_bad++;
+        return;
+    }
+    c->stats.pair_hellos++;
+    uint8_t id = pack_id_for(c, h.uid);
+    int slot = slot_for(c, id);
+    if (slot < 0) {
+        c->stats.joins_refused++;
+        return;
+    }
+    otc_cell_slot_t *s = &c->slots[slot];
+    memset(s, 0, sizeof *s);
+    s->used = true;
+    s->pairing = true;
+    s->pack_id = id;
+    memcpy(s->uid, h.uid, OTC_UID_BYTES);
+    otc_ctrl_init(&s->ctrl);
+    otc_pair_slot_t a = {.nonce = h.nonce, .pack_id = id, .slot = (uint8_t)slot};
+    memcpy(a.uid, h.uid, OTC_UID_BYTES);
+    queue_pair_slot(c, &a);
 }
 
 static void handle_join(otc_cell_t *c, const otc_radio_result_t *res)
 {
+    if (res->kind == OTC_RES_RX_OK && otc_pkt_type(res->data, res->len) == OTC_PKT_PAIR_HELLO) {
+        handle_pair_hello(c, res);
+        return;
+    }
     otc_join_req_t r;
     if (res->kind != OTC_RES_RX_OK || !otc_join_req_verify(res->data, res->len, c->cfg.key, c->frame) ||
         !otc_join_req_decode(&r, res->data, res->len) || r.version != OTC_PROTO_VERSION ||
@@ -134,12 +222,7 @@ static void handle_join(otc_cell_t *c, const otc_radio_result_t *res)
     }
     c->stats.joins_heard++;
     uint8_t id = pack_id_for(c, r.uid);
-    int slot = id == OTC_PACK_ID_NONE ? -1 : otc_cell_slot_of(c, id);
-    for (uint8_t i = 0; slot < 0 && id != OTC_PACK_ID_NONE && i < c->cfg.layout.n_slots; i++) {
-        if (!c->slots[i].used) {
-            slot = i;
-        }
-    }
+    int slot = slot_for(c, id);
     if (slot < 0) {
         c->stats.joins_refused++;
         return;
@@ -182,11 +265,18 @@ static void build_beacon(otc_cell_t *c, otc_radio_op_t *op)
         unsigned i = (c->ack_next + k) % OTC_CELL_ACK_QUEUE;
         if (c->acks[i].repeats > 0u) {
             b.has_ctrl = true;
-            b.ctrl = (otc_ctrl_block_t){.type = OTC_CTRL_JOIN_ACK, .len = OTC_JOIN_ACK_BYTES, .data = c->acks[i].buf};
+            b.ctrl = (otc_ctrl_block_t){.type = c->acks[i].type, .len = OTC_JOIN_ACK_BYTES, .data = c->acks[i].buf};
             c->ack_sent = (int8_t)i;
             c->ack_next = (uint8_t)((i + 1u) % OTC_CELL_ACK_QUEUE);
             break;
         }
+    }
+    if (c->pair.open && (int32_t)(c->frame - c->pair.until) >= 0) {
+        c->pair.open = false;
+    }
+    if (!b.has_ctrl && c->pair.open) {
+        b.has_ctrl = true;
+        b.ctrl = (otc_ctrl_block_t){.type = OTC_CTRL_PAIR_OPEN, .len = c->pair.name_len, .data = c->pair.name};
     }
     size_t n = otc_beacon_encode(c->tx, sizeof c->tx - OTC_TAG_BYTES, &b);
     n = otc_beacon_seal(c->tx, n, sizeof c->tx, c->cfg.key);
@@ -229,6 +319,17 @@ void otc_cell_next(otc_cell_t *c, otc_radio_op_t *op)
             c->index = 0;
             break;
         case CELL_PHASE_DOWN:
+            if (next_used(c) && c->slots[c->index].pairing) {
+                otc_cell_slot_t *s = &c->slots[c->index];
+                otc_pair_down_t pd = {.pack_id = s->pack_id, .seq = (uint16_t)c->frame, .has_answer = s->has_answer};
+                memcpy(pd.answer, s->answer, sizeof pd.answer);
+                size_t n = otc_pair_down_encode(c->tx, sizeof c->tx, &pd);
+                *op = (otc_radio_op_t){.kind = OTC_OP_TX, .channel = channel(c),
+                                       .at_us = c->frame_start_us +
+                                                otc_layout_down_start_us(&c->cfg.layout, c->index),
+                                       .data = c->tx, .len = (uint8_t)n};
+                return;
+            }
             if (next_used(c)) {
                 otc_cell_slot_t *s = &c->slots[c->index];
                 otc_downlink_t d;
@@ -262,9 +363,55 @@ void otc_cell_next(otc_cell_t *c, otc_radio_op_t *op)
     }
 }
 
+/* A pack's silence: count it, and free its slot after drop_frames. */
+static void slot_missed(otc_cell_t *c, uint8_t slot)
+{
+    otc_cell_slot_t *s = &c->slots[slot];
+    s->history = (uint16_t)((uint32_t)s->history << 1 | 1u);
+    c->stats.uplinks_lost++;
+    if (!s->pairing && c->hooks.on_uplink_lost != NULL) {
+        c->hooks.on_uplink_lost(c->hooks.ctx, c->frame, slot, s->pack_id);
+    }
+    if (++s->missed >= c->cfg.drop_frames) {
+        uint8_t id = s->pack_id;
+        bool pairing = s->pairing;
+        s->used = false;
+        s->pairing = false;
+        c->stats.leaves++;
+        if (!pairing && c->hooks.on_leave != NULL) {
+            c->hooks.on_leave(c->hooks.ctx, slot, id);
+        }
+    }
+}
+
+static void pair_uplink_result(otc_cell_t *c, uint8_t slot, const otc_radio_result_t *res)
+{
+    otc_cell_slot_t *s = &c->slots[slot];
+    otc_pair_up_t u;
+    if (res->kind != OTC_RES_RX_OK || !otc_pair_up_decode(&u, res->data, res->len) || u.pack_id != s->pack_id ||
+        u.seq != (uint16_t)c->frame) {
+        slot_missed(c, slot);
+        return;
+    }
+    c->stats.uplinks++;
+    s->missed = 0;
+    s->history = (uint16_t)((uint32_t)s->history << 1);
+    if (!s->pair_asked) {
+        s->pair_asked = true;
+        c->stats.pair_requests++;
+        if (c->hooks.on_pair_request != NULL) {
+            c->hooks.on_pair_request(c->hooks.ctx, slot, s->pack_id, s->uid, u.pub);
+        }
+    }
+}
+
 static void uplink_result(otc_cell_t *c, uint8_t slot, const otc_radio_result_t *res)
 {
     otc_cell_slot_t *s = &c->slots[slot];
+    if (s->pairing) {
+        pair_uplink_result(c, slot, res);
+        return;
+    }
     otc_uplink_t u;
     size_t len = 0;
     if (res->kind == OTC_RES_RX_OK && res->len <= sizeof c->rx) {
@@ -276,22 +423,11 @@ static void uplink_result(otc_cell_t *c, uint8_t slot, const otc_radio_result_t 
     }
     bool ok = len > 0u && otc_uplink_decode(&u, c->rx, len) && u.pack_id == s->pack_id &&
               u.seq == (uint16_t)c->frame;
-    s->history = (uint16_t)((uint32_t)s->history << 1 | (ok ? 0u : 1u));
     if (!ok) {
-        c->stats.uplinks_lost++;
-        if (c->hooks.on_uplink_lost != NULL) {
-            c->hooks.on_uplink_lost(c->hooks.ctx, c->frame, slot, s->pack_id);
-        }
-        if (++s->missed >= c->cfg.drop_frames) {
-            uint8_t id = s->pack_id;
-            s->used = false;
-            c->stats.leaves++;
-            if (c->hooks.on_leave != NULL) {
-                c->hooks.on_leave(c->hooks.ctx, slot, id);
-            }
-        }
+        slot_missed(c, slot);
         return;
     }
+    s->history = (uint16_t)((uint32_t)s->history << 1);
     c->stats.uplinks++;
     s->missed = 0;
     s->rssi_step = otc_rssi_to_step(res->rssi_dbm);

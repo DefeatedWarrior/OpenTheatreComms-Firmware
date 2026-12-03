@@ -9,6 +9,12 @@
  * slot to nobody (or someone else) goes back to JOIN. After a short outage, if the base still
  * lists us in our slot, the pack goes straight back to CONNECTED without joining again.
  *
+ * Pairing (otc_pack_link_pair_start): the same states, but the link looks for a base whose
+ * beacon says it is in pairing mode (any network: the pack cannot check tags yet), says hello
+ * in its join slot, and in the slot it is given sends its public key until the base's answer
+ * arrives (hook on_pair_answer). The application checks the answer and the code, stores the
+ * network, and starts the link again normally.
+ *
  * Beacons are heard on antennas A and B in turn; uplinks and downlinks use whichever has
  * recently been stronger.
  *
@@ -57,6 +63,9 @@ typedef struct {
     void (*on_ctrl)(void *ctx, const otc_ctrl_block_t *b);
     /* A random number, for join nonces and backoff. */
     uint32_t (*random)(void *ctx);
+    /* Pairing: the base's answer arrived (once per pairing). `net_id` is the base's network.
+     * Called on the radio task: copy it, do the X25519 elsewhere. NULL if never pairing. */
+    void (*on_pair_answer)(void *ctx, uint16_t net_id, const uint8_t answer[OTC_PAIR_ANSWER_LEN]);
 } otc_pack_link_hooks_t;
 
 typedef enum {
@@ -81,6 +90,7 @@ typedef struct {
     uint32_t slot_losses; /* times the base no longer listed us */
     uint32_t bad_tags;    /* beacons or downlinks that failed their check: not ours, or forged */
     uint32_t stale_beacons; /* genuine beacons with the wrong frame counter: replayed, or a restarted base */
+    uint32_t pair_hellos;   /* pairing hellos sent */
 } otc_pack_link_stats_t;
 
 typedef struct {
@@ -116,6 +126,12 @@ typedef struct {
     /* antennas: averaged beacon RSSI in 1/16 dB */
     int32_t ant_rssi_q4[2];
     uint8_t beacon_antenna;
+    /* pairing */
+    bool pairing;
+    uint8_t pair_pub[OTC_PAIR_PUB_BYTES];
+    uint16_t pair_net_id;  /* the network of the base found in pairing mode */
+    char pair_name[OTC_NAME_MAX_BYTES + 1]; /* its name */
+    bool pair_answered;
     otc_pack_link_stats_t stats;
     uint8_t tx[OTC_PKT_MAX_BYTES];
     uint8_t rx[OTC_PKT_MAX_BYTES]; /* a downlink, decrypted in place */
@@ -129,6 +145,11 @@ void otc_pack_link_next(otc_pack_link_t *l, uint32_t now_us, otc_radio_op_t *op)
 
 /* The result of the operation last returned by otc_pack_link_next(). */
 void otc_pack_link_done(otc_pack_link_t *l, const otc_radio_result_t *res);
+
+/* Pairing mode with this X25519 public key, or back to normal (both start the search again).
+ * In pairing mode there is no audio and no session. */
+void otc_pack_link_pair_start(otc_pack_link_t *l, const uint8_t pub[OTC_PAIR_PUB_BYTES]);
+void otc_pack_link_pair_stop(otc_pack_link_t *l);
 
 /* Queue a control message to the base. False if the previous one is not acknowledged yet or
  * the pack is not connected. */
