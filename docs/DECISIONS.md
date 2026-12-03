@@ -225,8 +225,8 @@ addresses, and the netlist confirms them.
 - **2026-12-03. The OLED panel's charge pump:** on the first beltpack the panel answered at 0x3D but stayed dark, with
   3 V on VCC_OLED (tail pin 3) where the pump should make 7 to 8 V. It lit once the SSD1306/SSD1309 pump command
   (0x8D 0x14) was sent as well as the SH1106 one (0xAD 0x8B). So this panel's controller is SSD130x-compatible, whatever
-  it was sold as. The driver sends both; an SH1106 ignores the other one. Still to check: the column offset (an SSD130x
-  has 128 columns, not 132).
+  it was sold as. The driver sends both; an SH1106 ignores the other one. Column offset 0, since an SSD130x has 128
+  columns, not 132: with 2 the right edge fell off. The firmware's display code must use 0 too.
 
 ## 4. Waiting on Will
 

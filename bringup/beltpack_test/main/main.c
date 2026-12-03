@@ -390,7 +390,7 @@ static void test_oled(void)
     bu_check(reset_ok, "OLED reset (top P04)", "pulsed low for 10 ms");
 
     otc_sh1106_t oled;
-    const otc_sh1106_config_t cfg = {.addr = BP_I2C_OLED, .col_offset = 2, .flip = false};
+    const otc_sh1106_config_t cfg = {.addr = BP_I2C_OLED, .col_offset = 0, .flip = false}; /* SSD130x panel: 128 columns */
     if (!bu_check(otc_sh1106_init(&oled, &bus, &cfg) == OTC_OK, "SH1106 0x3D",
                   "configured and switched on")) {
         return;
