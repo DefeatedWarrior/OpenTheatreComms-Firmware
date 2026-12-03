@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define OTC_VBASE_SYNC_US 37u /* preamble and sync word on air at 1.3 Mb/s */
+#define OTC_VBASE_SYNC_US OTC_AIR_SYNC_US
 #define OTC_VBASE_AIR 4u      /* pack transmissions held until the base has listened past them */
 
 typedef struct {

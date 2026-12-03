@@ -9,9 +9,9 @@ otc_cell_config_t otc_cell_default_config(void)
 {
     return (otc_cell_config_t){
         .n_channels = OTC_BAND_DEFAULT_COUNT,
-        /* Placeholder slot times until milestone 2 measures the radio (PROTOCOL.md). */
-        .layout = {.beacon_us = 400, .join_us = 600, .up_us = 700, .gap_us = 2000, .down_us = 700, .n_slots = 12},
-        .sync_offset_us = 37,
+        /* From the airtime at 2.6 Mb/s (PROTOCOL.md, "Frame"): 12 packs in 14.5 ms. */
+        .layout = {.beacon_us = 700, .join_us = 300, .up_us = 480, .gap_us = 2000, .down_us = 480, .n_slots = 12},
+        .sync_offset_us = OTC_AIR_SYNC_US,
         .rx_guard_us = 40,
         .rx_window_us = 40,
         .drop_frames = 250, /* 5 s */

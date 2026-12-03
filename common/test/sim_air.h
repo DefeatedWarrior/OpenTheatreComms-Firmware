@@ -17,11 +17,12 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "otc/protocol.h"
 #include "otc/radio_op.h"
 
 #define SIM_MAX_DEVS 16
 #define SIM_MAX_AIR 64
-#define SIM_SYNC_US 37.0 /* preamble and sync word on air */
+#define SIM_SYNC_US ((double)OTC_AIR_SYNC_US)
 
 typedef struct {
     void *obj;
@@ -81,7 +82,7 @@ static inline double sim_global(const sim_dev_t *d, uint32_t local)
 
 static inline double sim_airtime_us(uint8_t len)
 {
-    return SIM_SYNC_US + (double)(len + 4u) * 8.0 / 1.3; /* header and CRC, 1.3 Mb/s */
+    return (double)otc_airtime_us(len); /* measured on the LR2021 (protocol.h) */
 }
 
 static inline void sim_add(sim_air_t *a, sim_dev_t *d)

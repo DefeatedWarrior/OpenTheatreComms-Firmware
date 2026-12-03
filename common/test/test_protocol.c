@@ -76,20 +76,29 @@ static void test_uplink(void)
     CHECK(!d.has_ctrl);
     CHECK_EQ(d.key_mask, 0x5);
 
-    /* Largest packet: full control block and full audio. */
+    /* Largest packets: full audio alone, and a full control block with the audio that fits. */
     uint8_t big_ctrl[OTC_CTRL_PAYLOAD_MAX];
     uint8_t big_audio[OTC_AUDIO_MAX_BYTES];
     memset(big_ctrl, 0x5A, sizeof big_ctrl);
     memset(big_audio, 0xA5, sizeof big_audio);
     u = sample_uplink(big_ctrl, big_audio);
-    u.ctrl.len = OTC_CTRL_PAYLOAD_MAX;
+    u.has_ctrl = false;
     u.audio_len = OTC_AUDIO_MAX_BYTES;
     n = otc_uplink_encode(buf, sizeof buf, &u);
     CHECK_EQ(n, OTC_PKT_MAX_BYTES);
     CHECK(otc_uplink_decode(&d, buf, n));
-    CHECK_EQ(d.ctrl.len, OTC_CTRL_PAYLOAD_MAX);
     CHECK_EQ(d.audio_len, OTC_AUDIO_MAX_BYTES);
     CHECK_EQ(otc_uplink_encode(buf, OTC_PKT_MAX_BYTES - 1, &u), 0);
+    u.has_ctrl = true;
+    u.ctrl.len = OTC_CTRL_PAYLOAD_MAX;
+    u.audio_len = OTC_PKT_MAX_BYTES - OTC_HDR_BYTES - OTC_CTRL_MAX_BYTES;
+    n = otc_uplink_encode(buf, sizeof buf, &u);
+    CHECK_EQ(n, OTC_PKT_MAX_BYTES);
+    CHECK(otc_uplink_decode(&d, buf, n));
+    CHECK_EQ(d.ctrl.len, OTC_CTRL_PAYLOAD_MAX);
+    CHECK_EQ(d.audio_len, OTC_PKT_MAX_BYTES - OTC_HDR_BYTES - OTC_CTRL_MAX_BYTES);
+    u.audio_len++;
+    CHECK_EQ(otc_uplink_encode(buf, sizeof buf, &u), 0);
 }
 
 static void test_uplink_rejects(void)
@@ -188,8 +197,9 @@ static void test_downlink(void)
     CHECK_EQ(d.ctrl_ack, 2);
     CHECK_EQ(d.audio_len, 0);
 
-    const uint8_t audio[60] = {9, 8, 7};
+    /* A control block and as much audio as fits beside it. */
     const uint8_t ctrl[] = {1, 2, 3, 4, 5};
+    const uint8_t audio[OTC_PKT_MAX_BYTES - OTC_HDR_BYTES - 2 - sizeof ctrl] = {9, 8, 7};
     dl.audio = audio;
     dl.audio_len = sizeof audio;
     dl.has_ctrl = true;
@@ -204,6 +214,15 @@ static void test_downlink(void)
     CHECK(memcmp(d.ctrl.data, ctrl, sizeof ctrl) == 0);
     CHECK_EQ(d.audio_len, sizeof audio);
     CHECK(memcmp(d.audio, audio, sizeof audio) == 0);
+    /* One byte more is over the packet cap, even with room in the buffer: the link then
+     * sends the control block without the audio. */
+    uint8_t roomy[OTC_PKT_MAX_BYTES + 8];
+    const uint8_t more[sizeof audio + 1] = {0};
+    dl.audio = more;
+    dl.audio_len = sizeof more;
+    CHECK_EQ(otc_downlink_encode(roomy, sizeof roomy, &dl), 0);
+    dl.audio = audio;
+    dl.audio_len = sizeof audio;
 
     dl.call_keys = 0x10;
     CHECK_EQ(otc_downlink_encode(buf, sizeof buf, &dl), 0);

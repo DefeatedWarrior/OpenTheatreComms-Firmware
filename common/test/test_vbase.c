@@ -163,11 +163,14 @@ static void test_clean(int32_t ppm, uint32_t pack_start, uint32_t base_start)
     run(2);
     CHECK_EQ(t.link.state, OTC_LINK_CONNECTED);
     CHECK_EQ(t.joined, 1);
-    uint32_t before = t.down_audio_ok, frames_before = t.link.stats.uplinks;
+    uint32_t before = t.down_audio_ok, down_before = t.down_frames, frames_before = t.link.stats.uplinks;
     run(60);
     uint32_t frames = t.link.stats.uplinks - frames_before;
+    uint32_t echoed = t.down_audio_ok - before;
     CHECK(frames >= 2995u && frames <= 3005u); /* 60 s of 20 ms frames, on the base's clock */
-    CHECK_EQ(t.down_audio_ok - before, frames);
+    CHECK_EQ(echoed, t.down_frames - down_before); /* every downlink heard carried the echo */
+    /* and one came for every uplink: a run can stop between an uplink and its downlink */
+    CHECK(echoed + 1u >= frames && echoed <= frames + 1u);
     CHECK_EQ(t.link.stats.beacons_missed, 0);
     CHECK_EQ(t.link.stats.scans, 0);
     printf("  %+d ppm: %u frames, every downlink echoed the pack's own audio\n", (int)ppm, (unsigned)frames);

@@ -15,7 +15,7 @@ static bool lost(otc_vbase_t *v)
 
 uint32_t otc_vbase_airtime_us(uint8_t len)
 {
-    return OTC_VBASE_SYNC_US + (uint32_t)(len + 4u) * 80u / 13u; /* header and CRC, 1.3 Mb/s */
+    return otc_airtime_us(len);
 }
 
 void otc_vbase_init(otc_vbase_t *v, otc_cell_t *cell, uint32_t pack_now_us, uint32_t base_now_us, int32_t ppm,

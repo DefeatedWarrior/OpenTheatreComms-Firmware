@@ -11,9 +11,11 @@
 
 /* --- The air settings. Milestone 2 measures these and may change them. --- */
 
-/* 1.3 Mb/s on air with 3/4 coding: 0.975 Mb/s of data in a 1.33 MHz channel. */
+/* 2.6 Mb/s on air with 3/4 coding: 1.95 Mb/s of data in a 2.67 MHz channel. 1.3 Mb/s reaches
+ * further but its airtime fits only 11 packs a frame with loss recovery on (DECISIONS.md).
+ * protocol.h's otc_airtime_us follows these settings. */
 static const lr20xx_radio_flrc_mod_params_t MOD = {
-    .br_bw = LR20XX_RADIO_FLRC_BR_1_300_BW_1_333,
+    .br_bw = LR20XX_RADIO_FLRC_BR_2_600_BW_2_666,
     .cr = LR20XX_RADIO_FLRC_CR_3_4,
     .shape = LR20XX_RADIO_FLRC_PULSE_SHAPE_BT_05,
 };

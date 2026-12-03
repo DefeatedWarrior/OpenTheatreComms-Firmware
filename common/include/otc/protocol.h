@@ -31,15 +31,34 @@ extern "C" {
 #define OTC_UID_BYTES 6u        /* a pack's permanent ID (its MAC address) */
 #define OTC_KEY_BYTES 16u       /* shared network key */
 
-/* Sizes. A slot is timed for the largest packet, so these are hard limits. */
+/* Sizes. A slot is timed for the largest packet, so these are hard limits. An uplink or
+ * downlink is capped at OTC_PKT_MAX_BYTES in all: header, control block and audio together.
+ * Audio alone fills it; a control block that does not fit beside a frame's audio replaces
+ * that frame's audio (the codec's loss recovery covers it). 72 bytes take 342 us on air
+ * (otc_airtime_us). */
 #define OTC_HDR_BYTES 8u
-#define OTC_AUDIO_MAX_BYTES 64u /* one Opus frame: 24 kb/s for 20 ms is 60 bytes */
+#define OTC_PKT_MAX_BYTES 72u
+#define OTC_AUDIO_MAX_BYTES (OTC_PKT_MAX_BYTES - OTC_HDR_BYTES) /* one Opus frame: 24 kb/s is 60 */
 #define OTC_CTRL_MAX_BYTES 24u  /* control block on the wire: length, type, payload */
 #define OTC_CTRL_PAYLOAD_MAX (OTC_CTRL_MAX_BYTES - 2u)
-#define OTC_PKT_MAX_BYTES (OTC_HDR_BYTES + OTC_CTRL_MAX_BYTES + OTC_AUDIO_MAX_BYTES)
 #define OTC_BEACON_FIXED_BYTES 15u
 #define OTC_BEACON_MAX_BYTES (OTC_BEACON_FIXED_BYTES + OTC_MAX_SLOTS + OTC_CTRL_MAX_BYTES)
 #define OTC_JOIN_REQ_BYTES 18u
+
+/* The air: FLRC at 2.6 Mb/s with 3/4 coding (otc_radio's settings). A packet is a 16-bit
+ * preamble, 21 bits of the radio's own, a 32-bit sync word, then a 16-bit length header, the
+ * payload, a 16-bit CRC and a 6-bit tail, all coded at 3/4. This is the LR20xx driver's
+ * time-on-air formula, which the radio's own sums match: 16 bytes 112 us, 72 bytes 342 us. */
+#define OTC_AIR_KBPS 2600u
+#define OTC_AIR_UNCODED_BITS (16u + 21u + 32u)
+#define OTC_AIR_CODED_EXTRA_BITS (16u + 16u + 6u)
+#define OTC_AIR_SYNC_US 19u /* from the start of a packet to the end of its sync word: 48 bits */
+static inline uint32_t otc_airtime_us(uint32_t len)
+{
+    uint32_t coded = (12u * (len * 8u + OTC_AIR_CODED_EXTRA_BITS) + 8u) / 9u; /* ceil(x / (3/4)) */
+    uint32_t bits = OTC_AIR_UNCODED_BITS + coded;
+    return (bits * 1000u + OTC_AIR_KBPS - 1u) / OTC_AIR_KBPS;
+}
 
 /* Packet type: the high four bits of the first byte. The low four bits are per-type flags. */
 typedef enum {

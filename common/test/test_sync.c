@@ -20,7 +20,7 @@ static uint32_t local_at(const world_t *w, double base_us)
 }
 
 static const otc_layout_t LAYOUT = {
-    .beacon_us = 400, .join_us = 600, .up_us = 700, .gap_us = 2000, .down_us = 700, .n_slots = 12};
+    .beacon_us = 700, .join_us = 300, .up_us = 480, .gap_us = 2000, .down_us = 480, .n_slots = 12};
 
 static double base_start(uint32_t frame) { return (double)frame * OTC_FRAME_US; }
 

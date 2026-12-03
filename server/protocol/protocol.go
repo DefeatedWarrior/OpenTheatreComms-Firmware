@@ -23,10 +23,10 @@ const (
 	KeyBytes  = 16
 
 	HdrBytes         = 8
-	AudioMaxBytes    = 64
+	PktMaxBytes      = 72 // header, control block and audio together
+	AudioMaxBytes    = PktMaxBytes - HdrBytes
 	CtrlMaxBytes     = 24
 	CtrlPayloadMax   = CtrlMaxBytes - 2
-	PktMaxBytes      = HdrBytes + CtrlMaxBytes + AudioMaxBytes
 	BeaconFixedBytes = 15
 	BeaconMaxBytes   = BeaconFixedBytes + MaxSlots + CtrlMaxBytes
 	JoinReqBytes     = 18
@@ -118,6 +118,13 @@ func (p *audioPkt) encode(typ, flags uint8) ([]byte, error) {
 	if !packIDOK(p.packID) || p.loss > 15 || p.rssi > 15 || p.ctrlSeq > 15 || p.ctrlAck > 15 ||
 		len(p.audio) > AudioMaxBytes || (p.ctrl != nil && len(p.ctrl.Data) > CtrlPayloadMax) {
 		return nil, ErrInvalid
+	}
+	total := HdrBytes + len(p.audio)
+	if p.ctrl != nil {
+		total += 2 + len(p.ctrl.Data)
+	}
+	if total > PktMaxBytes {
+		return nil, ErrInvalid // a control block that does not fit beside the audio replaces it
 	}
 	if p.ctrl != nil {
 		flags |= flagCtrl

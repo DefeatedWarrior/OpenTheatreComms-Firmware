@@ -59,6 +59,12 @@ func TestUplinkVectors(t *testing.T) {
 		}
 		wire := l.Hex("bytes")
 		got, err := want.Encode()
+		if len(wire) == 0 { // C refused it (over the packet cap): so must Go
+			if err == nil {
+				t.Errorf("%v: encode gave %x; C refused it", l, got)
+			}
+			continue
+		}
 		if err != nil || !bytes.Equal(got, wire) {
 			t.Errorf("%v: encode gave %x, %v; C gave %x", l, got, err, wire)
 			continue
@@ -89,6 +95,12 @@ func TestDownlinkVectors(t *testing.T) {
 		}
 		wire := l.Hex("bytes")
 		got, err := want.Encode()
+		if len(wire) == 0 { // C refused it (over the packet cap): so must Go
+			if err == nil {
+				t.Errorf("%v: encode gave %x; C refused it", l, got)
+			}
+			continue
+		}
 		if err != nil || !bytes.Equal(got, wire) {
 			t.Errorf("%v: encode gave %x, %v; C gave %x", l, got, err, wire)
 			continue
@@ -134,6 +146,12 @@ func TestBeaconVectors(t *testing.T) {
 		}
 		wire := l.Hex("bytes")
 		got, err := want.Encode()
+		if len(wire) == 0 { // C refused it (over the packet cap): so must Go
+			if err == nil {
+				t.Errorf("%v: encode gave %x; C refused it", l, got)
+			}
+			continue
+		}
 		if err != nil || !bytes.Equal(got, wire) {
 			t.Errorf("%v: encode gave %x, %v; C gave %x", l, got, err, wire)
 			continue

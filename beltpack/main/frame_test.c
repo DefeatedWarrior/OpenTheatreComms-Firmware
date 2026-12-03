@@ -89,7 +89,7 @@ static void count(late_t *l, int32_t late, uint32_t guard)
 }
 
 static const otc_layout_t LAYOUT = {
-    .beacon_us = 400, .join_us = 600, .up_us = 700, .gap_us = 2000, .down_us = 700, .n_slots = 12};
+    .beacon_us = 700, .join_us = 300, .up_us = 480, .gap_us = 2000, .down_us = 480, .n_slots = 12};
 
 static unsigned rng = 12345;
 

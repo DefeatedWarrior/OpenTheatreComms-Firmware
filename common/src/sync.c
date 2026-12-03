@@ -16,7 +16,7 @@
 otc_sync_config_t otc_sync_default_config(void)
 {
     return (otc_sync_config_t){
-        .sync_offset_us = 37, /* 16-bit preamble and 32-bit sync word at 1.3 Mb/s */
+        .sync_offset_us = OTC_AIR_SYNC_US, /* 16-bit preamble and 32-bit sync word */
         .guard_us = 20,
         .residual_ppm = 20,
         .max_ppm = 100,

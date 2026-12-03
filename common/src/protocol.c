@@ -5,6 +5,10 @@
 #include "otc/frame.h"
 #include "otc/mac.h"
 
+/* Every packet goes through buffers of OTC_PKT_MAX_BYTES, beacons included. */
+_Static_assert(OTC_BEACON_MAX_BYTES <= OTC_PKT_MAX_BYTES, "a beacon must fit a packet buffer");
+_Static_assert(OTC_JOIN_REQ_BYTES <= OTC_PKT_MAX_BYTES, "a join request must fit a packet buffer");
+
 /* Flag bits in the low nibble of byte 0. */
 #define F_CTRL 0x8u /* uplink, downlink: a control block follows the header */
 #define F_DTX 0x4u  /* uplink, downlink: no audio in this packet */
@@ -126,7 +130,7 @@ static size_t audio_pkt_encode(uint8_t *out, size_t cap, uint8_t type, uint8_t f
         return 0;
     }
     size_t total = OTC_HDR_BYTES + (p->has_ctrl ? ctrl_wire_len(&p->ctrl) : 0u) + p->audio_len;
-    if (total > cap) {
+    if (total > cap || total > OTC_PKT_MAX_BYTES) {
         return 0;
     }
     if (p->has_ctrl) {
