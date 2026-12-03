@@ -447,6 +447,26 @@ static void test_base_restart(void)
     CHECK(packs[0].down_ok >= 99u && packs[1].down_ok >= 99u);
 }
 
+static void test_replayed_frames(void)
+{
+    const double ppm[] = {20};
+    world(1, ppm);
+    run_s(2.0);
+    CHECK_EQ(connected(1), 1);
+    uint32_t joins = packs[0].link.stats.joins_accepted;
+    /* The base's counter goes back 40 frames with the slot table kept, as a recorded beacon
+     * would make it look. The pack must not carry on at frames it has sealed already: it
+     * notices, drops its session and joins again with a fresh key. */
+    base.cell.frame -= 40u;
+    run_s(3.0);
+    CHECK_EQ(packs[0].link.state, OTC_LINK_CONNECTED);
+    CHECK(packs[0].link.stats.stale_beacons > 0u);
+    CHECK(packs[0].link.stats.joins_accepted > joins);
+    zero_counts(1);
+    run_s(2.0);
+    CHECK(packs[0].down_ok >= 99u);
+}
+
 int main(void)
 {
     test_two_packs();
@@ -457,5 +477,6 @@ int main(void)
     test_stranger();
     test_dead_antenna();
     test_base_restart();
+    test_replayed_frames();
     return TEST_RESULT();
 }

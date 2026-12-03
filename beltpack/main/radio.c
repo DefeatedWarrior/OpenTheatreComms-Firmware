@@ -618,8 +618,13 @@ static void radio_task(void *arg)
     uint32_t ops = 0;
     for (;;) {
         radio_cmd_t cmd;
+        bool handled = false;
         while (xQueueReceive(cmd_queue, &cmd, 0) == pdTRUE) {
             handle(&cmd);
+            handled = true;
+        }
+        if (handled) {
+            publish(); /* so a status read straight after a command sees it */
         }
         if (backend == RADIO_BACKEND_OFF) {
             publish();

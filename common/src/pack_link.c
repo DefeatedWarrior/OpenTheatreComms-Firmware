@@ -129,13 +129,26 @@ static bool take_beacon(otc_pack_link_t *l, const otc_radio_result_t *res, uint8
         if (otc_hop_channel(seed, b.frame, l->cfg.n_channels) != heard_on) {
             return false; /* a different band or channel count: not one we can follow */
         }
-        if (b.cell_id != l->cell_id) {
-            l->pack_id = OTC_PACK_ID_NONE; /* a different base: no slot to resume */
+        if (b.cell_id != l->cell_id || (l->have_session && b.frame <= l->session_frame)) {
+            /* A different base, or one whose counter went back (it restarted, or this is a
+             * recorded beacon): no slot to resume, and the session key must not be used again
+             * at frames it has already sealed. */
+            l->pack_id = OTC_PACK_ID_NONE;
+            l->have_session = false;
+            if (b.cell_id == l->cell_id) {
+                l->stats.stale_beacons++;
+            }
         }
         l->cell_id = b.cell_id;
         l->hop_seed = seed;
     } else if (b.cell_id != l->cell_id || channel_of(l, b.frame) != heard_on) {
         return false; /* another cell that happens to be on this channel */
+    } else if (b.frame != l->frame) {
+        /* Locked, we know which frame this is. A beacon that says otherwise is a replay (it
+         * would wind our counter back into nonces already used) or a restarted base: treat it
+         * as missed, and if it goes on the lock is lost and the scan sorts it out. */
+        l->stats.stale_beacons++;
+        return false;
     }
     otc_sync_beacon(&l->sync, res->sync_us, b.frame, &b.layout);
     l->frame = b.frame;
@@ -246,6 +259,7 @@ void otc_pack_link_next(otc_pack_link_t *l, uint32_t now_us, otc_radio_op_t *op)
         const otc_pkt_ctx_t ctx = {.dir = OTC_DIR_UP, .pack_id = l->pack_id, .frame = l->frame,
                                    .net_id = l->cfg.net_id, .cell_id = l->cell_id};
         n = otc_pkt_seal(l->tx, n, sizeof l->tx, &l->session, &ctx);
+        l->session_frame = l->frame;
         *op = (otc_radio_op_t){.kind = OTC_OP_TX, .channel = ch, .antenna = ant, .at_us = l->plan.up_us,
                                .data = l->tx, .len = (uint8_t)n};
         return;

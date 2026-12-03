@@ -80,6 +80,7 @@ typedef struct {
     uint32_t scans;       /* times the link went back to scanning */
     uint32_t slot_losses; /* times the base no longer listed us */
     uint32_t bad_tags;    /* beacons or downlinks that failed their check: not ours, or forged */
+    uint32_t stale_beacons; /* genuine beacons with the wrong frame counter: replayed, or a restarted base */
 } otc_pack_link_stats_t;
 
 typedef struct {
@@ -109,6 +110,7 @@ typedef struct {
     otc_ctrl_t ctrl;
     otc_aes_t session;  /* this join's key (crypto.h) */
     bool have_session;
+    uint32_t session_frame; /* the last frame an uplink was sealed in: a nonce never goes back */
     uint16_t down_history; /* bit set: downlink lost, newest in bit 0 */
     uint8_t down_rssi_step;
     /* antennas: averaged beacon RSSI in 1/16 dB */

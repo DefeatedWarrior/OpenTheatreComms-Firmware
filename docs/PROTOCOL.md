@@ -169,6 +169,9 @@ can neither steer packs nor talk into the show, and cannot listen.
   direction (0 up, 1 down), pack ID, the full 32-bit frame counter (little-endian), network ID (little-endian), cell
   ID, then four zeros. A key and nonce never repeat within a session, and a packet replayed in another frame fails.
 - A packet whose tag fails is dropped and counted (`bad_tags`) as if it were lost. Audio is never held up by it.
+- A locked pack drops a beacon whose frame counter is not the one it expects, and a pack that scans and finds its cell
+  counting from a frame it has already sealed in forgets its session and joins again, so a recorded beacon cannot wind
+  it back into used nonces (`stale_beacons`).
 - A pack that returns to a kept slot without having joined (after losing the cell briefly) keeps its session; one
   that sends a new join request waits for the answer, because the base will have made a new key.
 
