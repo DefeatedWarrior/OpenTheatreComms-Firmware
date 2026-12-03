@@ -54,13 +54,14 @@ static const uint8_t DEV_KEY[OTC_KEY_BYTES] = {'O', 'T', 'C', ' ', 'd', 'e', 'v'
 static StackType_t task_stack[RADIO_STACK_BYTES / sizeof(StackType_t)];
 static StaticTask_t task_tcb;
 
-typedef enum { CMD_BACKEND, CMD_TALK } radio_cmd_kind_t;
+typedef enum { CMD_BACKEND, CMD_TALK, CMD_KEYS, CMD_BATTERY, CMD_LEVELS } radio_cmd_kind_t;
 typedef struct {
     radio_cmd_kind_t kind;
     int32_t a, b, c;
 } radio_cmd_t;
 static StaticQueue_t cmd_storage;
-static uint8_t cmd_buffer[4 * sizeof(radio_cmd_t)];
+#define CMD_QUEUE 8
+static uint8_t cmd_buffer[CMD_QUEUE * sizeof(radio_cmd_t)];
 static QueueHandle_t cmd_queue;
 
 static otc_pack_link_t plink;
@@ -230,6 +231,7 @@ static struct {
     otc_cell_t cell;
     /* each slot's audio this frame, for the test mix */
     uint16_t echo_seq[OTC_MAX_SLOTS];
+    uint8_t pack_id[OTC_MAX_SLOTS], keys[OTC_MAX_SLOTS], calls[OTC_MAX_SLOTS];
     uint8_t echo_len[OTC_MAX_SLOTS];
     uint8_t echo[OTC_MAX_SLOTS][OTC_AUDIO_MAX_BYTES];
 } v;
@@ -244,6 +246,9 @@ static void v_on_uplink(void *ctx, uint32_t frame, uint8_t slot, const otc_uplin
         return;
     }
     v.echo_seq[slot] = (uint16_t)frame;
+    v.pack_id[slot] = u->pack_id;
+    v.keys[slot] = u->key_mask;
+    v.calls[slot] = u->call_mask;
     v.echo_len[slot] = u->audio != NULL ? u->audio_len : 0;
     if (v.echo_len[slot] > 0) {
         memcpy(v.echo[slot], u->audio, v.echo_len[slot]);
@@ -260,7 +265,9 @@ static void v_on_uplink_lost(void *ctx, uint32_t frame, uint8_t slot, uint8_t pa
 }
 
 /* The test mix, not the real mixer: each pack hears the first other pack talking this frame;
- * a pack talking with nobody else talking hears itself, so one pack alone can check the path. */
+ * a pack talking with nobody else talking hears itself, so one pack alone can check the path.
+ * Calls and talk lights work the same way: a pack calling on key n is a call to every pack
+ * (itself included) flashing key n, and a key talking lights key n's activity everywhere. */
 static void v_fill_downlink(void *ctx, uint32_t frame, uint8_t slot, otc_downlink_t *d)
 {
     (void)ctx;
@@ -273,6 +280,17 @@ static void v_fill_downlink(void *ctx, uint32_t frame, uint8_t slot, otc_downlin
     if (pick >= 0) {
         d->audio = v.echo[pick];
         d->audio_len = v.echo_len[pick];
+    }
+    for (int i = 0; i < OTC_MAX_SLOTS; i++) {
+        if (v.echo_seq[i] != (uint16_t)frame) {
+            continue; /* not heard this frame */
+        }
+        d->activity |= v.keys[i];
+        if (v.calls[i] && !d->call) {
+            d->call = true;
+            d->caller_id = v.pack_id[i];
+            d->call_keys = v.calls[i];
+        }
     }
 }
 
@@ -342,11 +360,14 @@ static void hook_fill_uplink(void *ctx, uint32_t frame, otc_uplink_t *u)
     uint8_t len = 0;
     bool have = audio_take_uplink(audio, &len); /* taken even when not talking: stays fresh */
     u->key_mask = status.talk_mask;
-    if (have && status.talk_mask != 0) {
+    u->call_mask = status.call_mask;
+    u->reply = status.reply;
+    u->battery_pct = status.battery_pct;
+    u->charging = status.charging;
+    if (have && (status.talk_mask != 0 || status.reply)) {
         u->audio = audio;
         u->audio_len = len;
     }
-    /* Battery and charging: from the fuel gauge, once it has a driver (docs/DECISIONS.md). */
 }
 
 static void hook_on_downlink(void *ctx, uint32_t frame, const otc_downlink_t *d)
@@ -356,6 +377,11 @@ static void hook_on_downlink(void *ctx, uint32_t frame, const otc_downlink_t *d)
     if (!audio_put_downlink(d->seq, d->audio, d->audio != NULL ? d->audio_len : 0)) {
         status.down_queue_full++;
     }
+    status.called = d->call;
+    status.caller_id = d->caller_id;
+    status.call_keys = d->call_keys;
+    status.activity = d->activity;
+    status.downlinks_heard++;
 }
 
 static void hook_on_downlink_lost(void *ctx, uint32_t frame)
@@ -369,6 +395,12 @@ static void hook_on_ctrl(void *ctx, const otc_ctrl_block_t *b)
     (void)ctx;
     status.ctrl_received++;
     status.ctrl_last_type = b->type; /* key profiles and the rest arrive in milestone 4 */
+    if (b->type == OTC_CTRL_LEVELS && b->len == 4) {
+        for (int i = 0; i < 4; i++) {
+            status.base_levels[i] = b->data[i] > 15 ? 15 : b->data[i];
+        }
+        status.base_levels_count++;
+    }
 }
 
 static uint32_t hook_random(void *ctx)
@@ -459,16 +491,53 @@ static void role_start(void)
     }
 }
 
+/* The listen levels go to the base as a control message, again after every (re)join. */
+static bool levels_pending;
+
+static void send_levels(void)
+{
+    static otc_link_state_t was = OTC_LINK_SCAN;
+    if (plink.state == OTC_LINK_CONNECTED && was != OTC_LINK_CONNECTED) {
+        levels_pending = true;
+    }
+    was = plink.state;
+    if (levels_pending && plink.state == OTC_LINK_CONNECTED &&
+        otc_pack_link_send_ctrl(&plink, OTC_CTRL_LEVELS, status.levels, sizeof status.levels)) {
+        levels_pending = false;
+    }
+}
+
 static void handle(const radio_cmd_t *cmd)
 {
     switch (cmd->kind) {
     case CMD_TALK:
         status.talk_mask = (uint8_t)(cmd->a & 0x0f);
         break;
+    case CMD_KEYS:
+        status.talk_mask = (uint8_t)(cmd->a & 0x0f);
+        status.call_mask = (uint8_t)(cmd->b & 0x0f);
+        status.reply = cmd->c != 0;
+        break;
+    case CMD_BATTERY:
+        status.battery_pct = (uint8_t)cmd->a;
+        status.charging = cmd->b != 0;
+        break;
+    case CMD_LEVELS:
+        for (int i = 0; i < 4; i++) {
+            status.levels[i] = (uint8_t)((cmd->a >> (4 * i)) & 0x0f);
+        }
+        levels_pending = true;
+        break;
     case CMD_BACKEND: {
-        uint8_t talk = status.talk_mask;
+        radio_status_t keep = status;
         memset(&status, 0, sizeof status);
-        status.talk_mask = talk;
+        status.talk_mask = keep.talk_mask;
+        status.call_mask = keep.call_mask;
+        status.reply = keep.reply;
+        status.battery_pct = keep.battery_pct;
+        status.charging = keep.charging;
+        memcpy(status.levels, keep.levels, sizeof status.levels);
+        levels_pending = true;
         backend = (radio_backend_t)cmd->a;
         if (lr_ok) {
             otc_radio_standby(&lr);
@@ -532,6 +601,7 @@ static void radio_task(void *arg)
             }
             continue;
         }
+        send_levels();
         otc_pack_link_next(&plink, otc_esp_ftimer_now(), &op);
         run_op(&op, &res);
         otc_pack_link_done(&plink, &res);
@@ -545,7 +615,7 @@ static void radio_task(void *arg)
 
 void radio_start(void)
 {
-    cmd_queue = xQueueCreateStatic(4, sizeof(radio_cmd_t), cmd_buffer, &cmd_storage);
+    cmd_queue = xQueueCreateStatic(CMD_QUEUE, sizeof(radio_cmd_t), cmd_buffer, &cmd_storage);
     xTaskCreateStaticPinnedToCore(radio_task, "radio", RADIO_STACK_BYTES / sizeof(StackType_t), NULL,
                                   RADIO_PRIORITY, task_stack, &task_tcb, RADIO_CORE);
 }
@@ -566,7 +636,9 @@ static bool send_cmd(radio_cmd_kind_t kind, int32_t a, int32_t b, int32_t c)
     if (kind == CMD_BACKEND && a != RADIO_BACKEND_OFF) {
         chosen = cmd;
     }
-    return cmd_queue != NULL && xQueueSend(cmd_queue, &cmd, pdMS_TO_TICKS(500)) == pdTRUE;
+    /* The UI's updates never wait: it tries again next tick. */
+    TickType_t wait = kind == CMD_BACKEND || kind == CMD_TALK ? pdMS_TO_TICKS(500) : 0;
+    return cmd_queue != NULL && xQueueSend(cmd_queue, &cmd, wait) == pdTRUE;
 }
 
 bool radio_pause(bool pause)
@@ -592,6 +664,25 @@ bool radio_pause(bool pause)
 void radio_set_talk(uint8_t mask)
 {
     send_cmd(CMD_TALK, mask, 0, 0);
+}
+
+bool radio_set_keys(uint8_t talk, uint8_t call, bool reply)
+{
+    return send_cmd(CMD_KEYS, talk, call, reply);
+}
+
+bool radio_set_battery(uint8_t pct, bool charging)
+{
+    return send_cmd(CMD_BATTERY, pct > 100 ? 100 : pct, charging, 0);
+}
+
+bool radio_set_levels(const uint8_t levels[4])
+{
+    int32_t packed = 0;
+    for (int i = 0; i < 4; i++) {
+        packed |= (int32_t)(levels[i] & 0x0f) << (4 * i);
+    }
+    return send_cmd(CMD_LEVELS, packed, 0, 0);
 }
 
 static const char *state_name(otc_link_state_t s)
@@ -622,7 +713,12 @@ static void print_status(void)
     if (s.state == OTC_LINK_CONNECTED) {
         printf(" to cell %u as pack %u in slot %u", s.cell_id, s.pack_id, s.slot);
     }
-    printf(" | talk keys %X\n", s.talk_mask);
+    printf(" | talk keys %X, calling %X%s | called %s", s.talk_mask, s.call_mask, s.reply ? ", reply" : "",
+           s.called ? "yes" : "no");
+    if (s.called) {
+        printf(" by pack %u on keys %X", s.caller_id, s.call_keys);
+    }
+    printf(" | activity %X | levels %u %u %u %u\n", s.activity, s.levels[0], s.levels[1], s.levels[2], s.levels[3]);
     printf("  antenna %c in use | beacon strength A %d dBm, B %d dBm | downlinks lost in last 16: %u\n",
            s.antenna ? 'B' : 'A', s.rssi_dbm[0], s.rssi_dbm[1], s.loss);
     printf("  beacons %lu (missed %lu) | uplinks %lu (skipped %lu) | downlinks %lu (lost %lu)\n",

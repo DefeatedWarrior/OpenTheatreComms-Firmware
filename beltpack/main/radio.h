@@ -40,6 +40,17 @@ typedef struct {
     int16_t rssi_dbm[2];      /* averaged beacon strength per antenna */
     uint8_t loss;             /* downlinks missed in the last 16 frames */
     uint8_t talk_mask;
+    uint8_t call_mask;        /* keys calling */
+    bool reply;               /* Function held: talking to the last caller */
+    uint8_t battery_pct;      /* as sent in the uplink */
+    bool charging;
+    uint8_t levels[4];        /* listen levels sent to the base, 0..15 */
+    /* from the latest downlink */
+    bool called;              /* someone is calling this pack */
+    uint8_t caller_id, call_keys, activity;
+    uint32_t downlinks_heard;
+    uint8_t base_levels[4];     /* listen levels the base last set */
+    uint32_t base_levels_count; /* how many times it has set them */
     otc_pack_link_stats_t link;
     /* timing: how late the task was for the moment it had to act, microseconds */
     int32_t late_max_us;
@@ -65,6 +76,16 @@ void radio_get_status(radio_status_t *out);
 /* Talk keys held open (bit n = key n+1). Until the pack's keys are wired in, set from the
  * console; audio is sent only while one is open. */
 void radio_set_talk(uint8_t mask);
+
+/* From the UI: keys talking and calling, and Reply. False if the radio task's queue is full
+ * (never waits; try again next tick). */
+bool radio_set_keys(uint8_t talk, uint8_t call, bool reply);
+
+/* Charge, for the uplink. */
+bool radio_set_battery(uint8_t pct, bool charging);
+
+/* Listen levels of keys 1..4 (0..15), sent to the base as a LEVELS control message. */
+bool radio_set_levels(const uint8_t levels[4]);
 
 /* Stop the link and release the frame timer (true), or carry on as before (false). Pausing
  * waits for the task to stop; false if it did not. */
