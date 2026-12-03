@@ -239,10 +239,15 @@ void test_jack(void)
      * until a mic loads it. With the bias off it must read near zero. */
     bu_info("Unplug the 3.5 mm headset if one is in. Measuring in 3 s.");
     bu_delay_ms(3000);
-    otc_nau88c22_set_micbias(&codec, false);
-    bu_delay_ms(300);
+    bu_check(otc_nau88c22_set_micbias(&codec, false) == OTC_OK, "mic bias off", "codec accepted it");
+    /* With the bias off the line is left floating and drains slowly through the sense divider:
+     * after the `jack` test it took longer than 300 ms. Wait up to 3 s for it. */
     int off = jack_mv(adc, cali);
-    bu_check(off < 200, "jack sense, bias off", "%d mV, expected under 200 mV", off);
+    for (int i = 0; i < 30 && off >= 200; i++) {
+        bu_delay_ms(100);
+        off = jack_mv(adc, cali);
+    }
+    bu_check(off < 200, "jack sense, bias off", "%d mV, expected under 200 mV within 3 s", off);
     otc_nau88c22_set_micbias(&codec, true);
     bu_delay_ms(300);
     int open = jack_mv(adc, cali);
