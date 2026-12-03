@@ -448,6 +448,44 @@ static void test_garbage(void)
     CHECK(accepted > 100); /* the test did reach the parsers' insides */
 }
 
+static void test_pairing_packets(void)
+{
+    uint8_t buf[OTC_PKT_MAX_BYTES];
+    otc_pair_hello_t h = {.version = 0, .net_id = 0x1234, .uid = {1, 2, 3, 4, 5, 6}, .nonce = 0xdeadbeef}, h2;
+    CHECK_EQ(otc_pair_hello_encode(buf, sizeof buf, &h), OTC_PAIR_HELLO_BYTES);
+    CHECK_EQ(otc_pkt_type(buf, OTC_PAIR_HELLO_BYTES), OTC_PKT_PAIR_HELLO);
+    CHECK(otc_pair_hello_decode(&h2, buf, OTC_PAIR_HELLO_BYTES) && h2.nonce == h.nonce && h2.net_id == h.net_id &&
+          memcmp(h2.uid, h.uid, 6) == 0);
+    CHECK(!otc_pair_hello_decode(&h2, buf, OTC_PAIR_HELLO_BYTES - 1));
+    CHECK(!otc_join_req_decode(&(otc_join_req_t){0}, buf, OTC_PAIR_HELLO_BYTES)); /* never mistaken for a join */
+
+    otc_pair_slot_t s = {.uid = {1, 2, 3, 4, 5, 6}, .nonce = 7, .pack_id = 0, .slot = 1}, s2;
+    CHECK_EQ(otc_pair_slot_encode(buf, sizeof buf, &s), 0); /* pack ID 0 */
+    s.pack_id = 9;
+    s.slot = OTC_MAX_SLOTS;
+    CHECK_EQ(otc_pair_slot_encode(buf, sizeof buf, &s), 0);
+    s.slot = 3;
+    CHECK_EQ(otc_pair_slot_encode(buf, sizeof buf, &s), OTC_PAIR_SLOT_BYTES);
+    CHECK(otc_pair_slot_decode(&s2, buf, OTC_PAIR_SLOT_BYTES) && s2.pack_id == 9 && s2.slot == 3 && s2.nonce == 7);
+
+    otc_pair_up_t u = {.pack_id = 9, .seq = 300}, u2;
+    memset(u.pub, 0xab, sizeof u.pub);
+    CHECK_EQ(otc_pair_up_encode(buf, sizeof buf, &u), OTC_PAIR_UP_BYTES);
+    CHECK(otc_pair_up_decode(&u2, buf, OTC_PAIR_UP_BYTES) && u2.seq == 300 && u2.pub[31] == 0xab);
+    CHECK(!otc_uplink_decode(&(otc_uplink_t){0}, buf, OTC_PAIR_UP_BYTES));
+
+    otc_pair_down_t d = {.pack_id = 9, .seq = 5, .has_answer = false}, d2;
+    CHECK_EQ(otc_pair_down_encode(buf, sizeof buf, &d), 4);
+    CHECK(otc_pair_down_decode(&d2, buf, 4) && !d2.has_answer);
+    CHECK(!otc_pair_down_decode(&d2, buf, 5));
+    d.has_answer = true;
+    memset(d.answer, 0x5a, sizeof d.answer);
+    CHECK_EQ(otc_pair_down_encode(buf, sizeof buf, &d), OTC_PAIR_DOWN_MAX_BYTES);
+    CHECK(otc_pair_down_decode(&d2, buf, OTC_PAIR_DOWN_MAX_BYTES) && d2.has_answer && d2.answer[55] == 0x5a);
+    CHECK(!otc_pair_down_decode(&d2, buf, 4));
+    CHECK(!otc_downlink_decode(&(otc_downlink_t){0}, buf, OTC_PAIR_DOWN_MAX_BYTES));
+}
+
 int main(void)
 {
     test_uplink();
@@ -458,5 +496,6 @@ int main(void)
     test_siphash();
     test_rssi();
     test_garbage();
+    test_pairing_packets();
     return TEST_RESULT();
 }

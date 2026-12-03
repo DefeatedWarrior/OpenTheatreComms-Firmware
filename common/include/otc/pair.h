@@ -51,6 +51,7 @@ void otc_x25519_public(uint8_t pub[32], const uint8_t priv[32]);
 #define OTC_PAIR_CODE_MAX 9999u
 #define OTC_PAIR_TAG_BYTES 8u
 #define OTC_PAIR_ANSWER_BYTES (OTC_X25519_BYTES + OTC_KEY_BYTES + OTC_PAIR_TAG_BYTES) /* 56 */
+_Static_assert(OTC_PAIR_ANSWER_BYTES == OTC_PAIR_ANSWER_LEN, "protocol.h's answer size");
 
 /* The pairing key and the code both screens show, from the shared secret and both public keys:
  * SHA-256("OTC pair 0" | shared | base public | pack public); key = bytes 0..15, code = bytes

@@ -8,6 +8,10 @@
 /* Every packet goes through buffers of OTC_PKT_MAX_BYTES, beacons (with their tag) included. */
 _Static_assert(OTC_BEACON_MAX_BYTES + OTC_TAG_BYTES <= OTC_PKT_MAX_BYTES, "a beacon must fit a packet buffer");
 _Static_assert(OTC_JOIN_REQ_BYTES <= OTC_PKT_MAX_BYTES, "a join request must fit a packet buffer");
+_Static_assert(OTC_PAIR_HELLO_BYTES <= OTC_JOIN_REQ_BYTES, "a pairing hello must fit the join slot");
+_Static_assert(OTC_PAIR_SLOT_BYTES <= OTC_CTRL_PAYLOAD_MAX, "a pairing slot answer must fit a control block");
+_Static_assert(OTC_PAIR_DOWN_MAX_BYTES <= OTC_PKT_MAX_BYTES && OTC_PAIR_UP_BYTES <= OTC_PKT_MAX_BYTES,
+               "pairing packets must fit a slot");
 
 /* Flag bits in the low nibble of byte 0. */
 #define F_CTRL 0x8u /* uplink, downlink: a control block follows the header */
@@ -99,6 +103,12 @@ otc_pkt_type_t otc_pkt_type(const uint8_t *buf, size_t len)
         return OTC_PKT_UPLINK;
     case OTC_PKT_DOWNLINK:
         return OTC_PKT_DOWNLINK;
+    case OTC_PKT_PAIR_HELLO:
+        return OTC_PKT_PAIR_HELLO;
+    case OTC_PKT_PAIR_UP:
+        return OTC_PKT_PAIR_UP;
+    case OTC_PKT_PAIR_DOWN:
+        return OTC_PKT_PAIR_DOWN;
     default:
         return OTC_PKT_INVALID;
     }
@@ -505,4 +515,114 @@ int otc_step_to_rssi(uint8_t step)
         step = 15u;
     }
     return -110 + 5 * (int)step;
+}
+
+/* ================= Pairing ================= */
+
+#define PAIR_DOWN_ANSWER_FLAG 0x08u
+
+size_t otc_pair_hello_encode(uint8_t *out, size_t cap, const otc_pair_hello_t *h)
+{
+    if (out == NULL || h == NULL || cap < OTC_PAIR_HELLO_BYTES) {
+        return 0;
+    }
+    out[0] = (uint8_t)(OTC_PKT_PAIR_HELLO << 4);
+    out[1] = h->version;
+    put16(out + 2, h->net_id);
+    memcpy(out + 4, h->uid, OTC_UID_BYTES);
+    put32(out + 10, h->nonce);
+    return OTC_PAIR_HELLO_BYTES;
+}
+
+bool otc_pair_hello_decode(otc_pair_hello_t *h, const uint8_t *in, size_t len)
+{
+    if (h == NULL || in == NULL || len != OTC_PAIR_HELLO_BYTES || in[0] != (uint8_t)(OTC_PKT_PAIR_HELLO << 4)) {
+        return false;
+    }
+    h->version = in[1];
+    h->net_id = get16(in + 2);
+    memcpy(h->uid, in + 4, OTC_UID_BYTES);
+    h->nonce = get32(in + 10);
+    return true;
+}
+
+size_t otc_pair_slot_encode(uint8_t *out, size_t cap, const otc_pair_slot_t *s)
+{
+    if (out == NULL || s == NULL || cap < OTC_PAIR_SLOT_BYTES || !pack_id_ok(s->pack_id) || s->slot >= OTC_MAX_SLOTS) {
+        return 0;
+    }
+    memcpy(out, s->uid, OTC_UID_BYTES);
+    put32(out + 6, s->nonce);
+    out[10] = s->pack_id;
+    out[11] = s->slot;
+    return OTC_PAIR_SLOT_BYTES;
+}
+
+bool otc_pair_slot_decode(otc_pair_slot_t *s, const uint8_t *in, size_t len)
+{
+    if (s == NULL || in == NULL || len != OTC_PAIR_SLOT_BYTES || !pack_id_ok(in[10]) || in[11] >= OTC_MAX_SLOTS) {
+        return false;
+    }
+    memcpy(s->uid, in, OTC_UID_BYTES);
+    s->nonce = get32(in + 6);
+    s->pack_id = in[10];
+    s->slot = in[11];
+    return true;
+}
+
+size_t otc_pair_up_encode(uint8_t *out, size_t cap, const otc_pair_up_t *u)
+{
+    if (out == NULL || u == NULL || cap < OTC_PAIR_UP_BYTES || !pack_id_ok(u->pack_id)) {
+        return 0;
+    }
+    out[0] = (uint8_t)(OTC_PKT_PAIR_UP << 4);
+    out[1] = u->pack_id;
+    put16(out + 2, u->seq);
+    memcpy(out + 4, u->pub, OTC_PAIR_PUB_BYTES);
+    return OTC_PAIR_UP_BYTES;
+}
+
+bool otc_pair_up_decode(otc_pair_up_t *u, const uint8_t *in, size_t len)
+{
+    if (u == NULL || in == NULL || len != OTC_PAIR_UP_BYTES || in[0] != (uint8_t)(OTC_PKT_PAIR_UP << 4) ||
+        !pack_id_ok(in[1])) {
+        return false;
+    }
+    u->pack_id = in[1];
+    u->seq = get16(in + 2);
+    memcpy(u->pub, in + 4, OTC_PAIR_PUB_BYTES);
+    return true;
+}
+
+size_t otc_pair_down_encode(uint8_t *out, size_t cap, const otc_pair_down_t *d)
+{
+    size_t n = d == NULL ? 0u : 4u + (d->has_answer ? OTC_PAIR_ANSWER_LEN : 0u);
+    if (out == NULL || d == NULL || cap < n || !pack_id_ok(d->pack_id)) {
+        return 0;
+    }
+    out[0] = (uint8_t)(OTC_PKT_PAIR_DOWN << 4 | (d->has_answer ? PAIR_DOWN_ANSWER_FLAG : 0u));
+    out[1] = d->pack_id;
+    put16(out + 2, d->seq);
+    if (d->has_answer) {
+        memcpy(out + 4, d->answer, OTC_PAIR_ANSWER_LEN);
+    }
+    return n;
+}
+
+bool otc_pair_down_decode(otc_pair_down_t *d, const uint8_t *in, size_t len)
+{
+    if (d == NULL || in == NULL || len < 4u || (in[0] >> 4) != OTC_PKT_PAIR_DOWN || !pack_id_ok(in[1])) {
+        return false;
+    }
+    bool answer = (in[0] & PAIR_DOWN_ANSWER_FLAG) != 0u;
+    if (len != 4u + (answer ? OTC_PAIR_ANSWER_LEN : 0u) || (in[0] & 0x07u) != 0u) {
+        return false;
+    }
+    d->pack_id = in[1];
+    d->seq = get16(in + 2);
+    d->has_answer = answer;
+    if (answer) {
+        memcpy(d->answer, in + 4, OTC_PAIR_ANSWER_LEN);
+    }
+    return true;
 }

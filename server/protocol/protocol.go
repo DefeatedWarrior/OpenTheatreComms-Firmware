@@ -37,17 +37,22 @@ const (
 
 // Packet types: the high four bits of the first byte.
 const (
-	PktInvalid  = 0
-	PktBeacon   = 1
-	PktJoinReq  = 2
-	PktUplink   = 4
-	PktDownlink = 5
+	PktInvalid   = 0
+	PktBeacon    = 1
+	PktJoinReq   = 2
+	PktPairHello = 3 // join slot: a pack in pairing mode asks a base in pairing mode
+	PktUplink    = 4
+	PktDownlink  = 5
+	PktPairUp    = 6 // a slot given for pairing: the pack's public key
+	PktPairDown  = 7 // and the base's answer, once ready
 )
 
 // Control message types.
 const (
 	CtrlJoinAck    = 0x01
 	CtrlJoinNak    = 0x02
+	CtrlPairOpen   = 0x03 // beacon: this base is in pairing mode; payload its name
+	CtrlPairSlot   = 0x04 // beacon: a slot for a pack's pairing
 	CtrlKeyProfile = 0x10
 	CtrlLevels     = 0x11
 	CtrlName       = 0x12
@@ -85,7 +90,7 @@ func Type(b []byte) int {
 		return PktInvalid
 	}
 	switch t := int(b[0] >> 4); t {
-	case PktBeacon, PktJoinReq, PktUplink, PktDownlink:
+	case PktBeacon, PktJoinReq, PktPairHello, PktUplink, PktDownlink, PktPairUp, PktPairDown:
 		return t
 	}
 	return PktInvalid

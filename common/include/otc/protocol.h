@@ -47,6 +47,7 @@ extern "C" {
 #define OTC_BEACON_FIXED_BYTES 15u
 #define OTC_BEACON_MAX_BYTES (OTC_BEACON_FIXED_BYTES + OTC_MAX_SLOTS + OTC_CTRL_MAX_BYTES)
 #define OTC_JOIN_REQ_BYTES 18u
+#define OTC_PAIR_HELLO_BYTES 14u
 
 /* The air: FLRC at 2.6 Mb/s with 3/4 coding (otc_radio's settings). A packet is a 16-bit
  * preamble, 21 bits of the radio's own, a 32-bit sync word, then a 16-bit length header, the
@@ -68,14 +69,19 @@ typedef enum {
     OTC_PKT_INVALID = 0,
     OTC_PKT_BEACON = 1,
     OTC_PKT_JOIN_REQ = 2,
+    OTC_PKT_PAIR_HELLO = 3, /* join slot: a pack in pairing mode asks a base in pairing mode */
     OTC_PKT_UPLINK = 4,
     OTC_PKT_DOWNLINK = 5,
+    OTC_PKT_PAIR_UP = 6,    /* uplink slot given for pairing: the pack's public key */
+    OTC_PKT_PAIR_DOWN = 7,  /* downlink slot given for pairing: the base's answer, once ready */
 } otc_pkt_type_t;
 
 /* Control message types. Payload formats are in docs/PROTOCOL.md. */
 typedef enum {
     OTC_CTRL_JOIN_ACK = 0x01, /* beacon only: a pack's ID and slot */
     OTC_CTRL_JOIN_NAK = 0x02, /* beacon only: join refused */
+    OTC_CTRL_PAIR_OPEN = 0x03, /* beacon only: this base is in pairing mode; payload its name */
+    OTC_CTRL_PAIR_SLOT = 0x04, /* beacon only: a slot for a pack's pairing */
     OTC_CTRL_KEY_PROFILE = 0x10,
     OTC_CTRL_LEVELS = 0x11,
     OTC_CTRL_NAME = 0x12,
@@ -174,6 +180,40 @@ typedef struct {
     uint32_t tag;
 } otc_join_ack_t;
 
+/* Pairing (pair.h, docs/PROTOCOL.md "Pairing"). None of these carry a tag: the pack has no
+ * key yet. What protects pairing is the code both screens show. */
+typedef struct {
+    uint8_t version;
+    uint16_t net_id; /* the network of the base being asked, from its beacon */
+    uint8_t uid[OTC_UID_BYTES];
+    uint32_t nonce; /* fresh per attempt; the base's slot answer repeats it */
+} otc_pair_hello_t;
+
+#define OTC_PAIR_SLOT_BYTES 12u
+typedef struct {
+    uint8_t uid[OTC_UID_BYTES];
+    uint32_t nonce;
+    uint8_t pack_id;
+    uint8_t slot;
+} otc_pair_slot_t;
+
+#define OTC_PAIR_PUB_BYTES 32u
+#define OTC_PAIR_UP_BYTES (4u + OTC_PAIR_PUB_BYTES)
+typedef struct {
+    uint8_t pack_id;
+    uint16_t seq;
+    uint8_t pub[OTC_PAIR_PUB_BYTES]; /* the pack's X25519 public key */
+} otc_pair_up_t;
+
+#define OTC_PAIR_ANSWER_LEN 56u /* OTC_PAIR_ANSWER_BYTES in pair.h */
+#define OTC_PAIR_DOWN_MAX_BYTES (4u + OTC_PAIR_ANSWER_LEN)
+typedef struct {
+    uint8_t pack_id;
+    uint16_t seq;
+    bool has_answer; /* false: still working it out */
+    uint8_t answer[OTC_PAIR_ANSWER_LEN]; /* base public key, sealed network key, tag */
+} otc_pair_down_t;
+
 /* Type of a received packet, or OTC_PKT_INVALID. */
 otc_pkt_type_t otc_pkt_type(const uint8_t *buf, size_t len);
 
@@ -204,6 +244,15 @@ size_t otc_join_ack_encode(uint8_t *out, size_t cap, const otc_join_ack_t *a,
 bool otc_join_ack_decode(otc_join_ack_t *a, const uint8_t *in, size_t len);
 bool otc_join_ack_verify(const uint8_t *in, size_t len, const uint8_t key[OTC_KEY_BYTES],
                          uint32_t nonce);
+
+size_t otc_pair_hello_encode(uint8_t *out, size_t cap, const otc_pair_hello_t *h);
+bool otc_pair_hello_decode(otc_pair_hello_t *h, const uint8_t *in, size_t len);
+size_t otc_pair_slot_encode(uint8_t *out, size_t cap, const otc_pair_slot_t *s);
+bool otc_pair_slot_decode(otc_pair_slot_t *s, const uint8_t *in, size_t len);
+size_t otc_pair_up_encode(uint8_t *out, size_t cap, const otc_pair_up_t *u);
+bool otc_pair_up_decode(otc_pair_up_t *u, const uint8_t *in, size_t len);
+size_t otc_pair_down_encode(uint8_t *out, size_t cap, const otc_pair_down_t *d);
+bool otc_pair_down_decode(otc_pair_down_t *d, const uint8_t *in, size_t len);
 
 /* Link quality: RSSI in 5 dB steps. Step 0 is -110 dBm or weaker, step 15 is -35 dBm or stronger. */
 uint8_t otc_rssi_to_step(int rssi_dbm);
