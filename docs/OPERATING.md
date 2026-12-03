@@ -36,6 +36,27 @@ after 20 seconds untouched. Changes take effect at once and are kept through pow
 | Dim after | Dim the screen and the "ready" lights after 10 to 120 s untouched, or Never. Any key, button, dial or call wakes it |
 | Key 1 mode .. Key 4 mode | Latch (tap on, tap off), Hold (talk while held), Auto (tap latches, hold is momentary) or Off |
 | Info | Name, pack and cell number, signal, battery and hours left, headset in use, firmware version |
+| Setup mode | Restart into setup mode (below). Hold **Function** for 2 s to go ahead, **Back** to cancel |
+| Factory reset | Erase every setting, the name and the network pairing, then restart. Hold **Function** for 2 s |
+
+### Setup mode
+
+For things easier done from a phone: the pack's name, every setting, pairing it to a network, a firmware update, and
+its status. No audio or radio while in it.
+
+1. Menu > **Setup mode**, hold **Function** 2 s. The pack restarts and shows a QR code, a Wi-Fi name (OTC-xxxxxx) and
+   a password. The password is new every time.
+2. Scan the QR code with the phone's camera, or join that Wi-Fi network and type the password. The set-up page
+   opens by itself; if not, go to **http://10.0.0.1**.
+3. **Name:** shown on the pack until the base gives it one. **Settings:** every stored setting, with its range.
+4. **Network pairing:** the network ID and 32-digit key from the base. "Make a new network" makes a fresh key and
+   shows it once, for pairing other packs to this one when it is a test base. Pairing is used from the next restart.
+5. **Firmware update:** choose `beltpack.bin` and Install. The pack checks it is a beltpack image, restarts into it,
+   and keeps it once it has run 10 s; a firmware that cannot start is replaced by the old one at the next start.
+6. **Done** restarts into the show. So does holding **Back** for 2 s on the pack, any reset, or 15 minutes with no
+   phone connected.
+
+The console has the same: `pair`, `name`, `setup`, `factory_reset yes`.
 
 ### Screen
 

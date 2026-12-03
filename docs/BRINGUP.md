@@ -50,6 +50,10 @@ Later flashes should need no button: the app latches the power pin so it survive
 That is not proven on hardware yet. If the port vanishes part-way through a flash, hold the button and try again, and
 tell me.
 
+**Since 2026-12-03 the beltpack app uses its own partition table** (two app slots, `beltpack/partitions.csv`). The
+first flash after that change must be a full `idf.py flash` (bootloader, table and app), not `app-flash`. Settings
+survive it: NVS did not move. After that, firmware can also go in from setup mode's page (`docs/OPERATING.md`).
+
 To leave the monitor: `Ctrl-]`. To save a log to send:
 
 ```bash

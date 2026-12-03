@@ -155,7 +155,19 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
   dials use the pulse counters (full quadrature, 2 counts a click). The screen is redrawn only when the picture
   changes, at most 10 times a second. Controls and lights: `docs/OPERATING.md`.
 - **Memory:** nothing is allocated once running. Opus states are static (15.3 kB encoder, 18.4 kB decoder), tasks and
-  queues are static, and tasks talk through fixed-size queues.
+  queues are static, and tasks talk through fixed-size queues. Development tools are the exception: `bench` takes
+  its stack and codec states (83 kB) from the heap for the run.
+- **Identity:** `beltpack/main/device.c` keeps the network pairing (ID and key), the pack's own name, and the
+  setup-mode restart flag (RTC memory, so asking for setup mode writes no flash). Unpaired packs use the development
+  network. Factory reset erases the whole NVS partition.
+- **Setup mode** (`beltpack/main/setup_mode.c`, `setup_page.html`): a restart into a mode with no audio or radio.
+  A WPA2 hotspot (OTC- and the last three bytes of the MAC, a random 8-character password), DHCP announcing the
+  portal (RFC 8910), a DNS server answering every name with 10.0.0.1, and a web server: the page, a small JSON API
+  (`/api/status`, `/api/settings`, `/api/name`, `/api/pair`, `/api/update`, `/api/done`, `/api/factory_reset`), and a
+  redirect for everything else so phones show the portal. The UI task shows the QR code and password
+  (`components/otc_ui`, `ui_setup.c`). This mode uses the heap freely; Wi-Fi and lwIP buffers are in PSRAM.
+- **Flash:** `beltpack/partitions.csv`: NVS at 0x9000 (where the single-app table had it), two 3 MB app slots with
+  rollback. A new firmware is on trial until it has run 10 s in the show (`main.c`).
 - **Power:** the bootloader raises PWR_HOLD (`boot/pwr_hold`), the app latches it. Side button: tap = flashlight,
   hold = off.
 - **Settings:** a table in `beltpack/main/pack_settings.c` (name, allowed values, default), kept in NVS by

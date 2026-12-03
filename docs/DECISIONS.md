@@ -328,6 +328,21 @@ addresses, and the netlist confirms them.
   `cryptography`. A 4-byte tag is weak against a patient forger but a forged packet is one frame of noise, and every
   extra byte comes out of the audio.
 
+- **2026-12-03. Setup mode, pairing and factory reset** (Will chose: everything in the portal, a new random password
+  each time, a restart into a setup-only mode). Setup mode is a separate start with no audio or radio, so the show
+  never shares the CPU or RAM with Wi-Fi, and the "no heap during a show" rule holds; setup mode itself uses the
+  heap. The request travels in RTC memory, not flash, and any reset goes back to the show, so a pack can never get
+  stuck in setup. The hotspot is WPA2 with a password only the pack's screen shows, which is what guards pairing and
+  firmware updates; the network key is never sent back, only a new one once when it is made. The page is at
+  10.0.0.1 because 192.168.4.1 does not fit beside the QR code. A firmware update is checked (image checksum,
+  project name) and on trial until it has run 10 s in the show, so a broken one rolls back by itself. If a pack is
+  restarted into setup within those 10 s, the trial ends and the old firmware comes back: accepted, as it is rare
+  and safe. Leaves by itself after 15 min with no phone. The pack's own name shows until the base sends one.
+- **2026-12-03. Replayed beacons.** A genuine beacon recorded and played back later would have wound a pack's frame
+  counter back into nonces it had already used under its session key. Locked packs now drop a beacon whose frame is
+  not the one expected, and a scan that finds the counter behind the session's last sealed frame drops the session
+  and joins again (`test_link` `test_replayed_frames`).
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
