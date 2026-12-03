@@ -228,6 +228,17 @@ addresses, and the netlist confirms them.
   it was sold as. The driver sends both; an SH1106 ignores the other one. Column offset 0, since an SSD130x has 128
   columns, not 132: with 2 the right edge fell off. The firmware's display code must use 0 too.
 
+- **2026-12-03. First beltpack bring-up** (main 0.1 + top 0.1, module MAC 84:c7:bb:60:07:4c). Passing: chip (N8R8),
+  power latch and side button, I2C, both expanders, fuel gauge (3583 mV on the cell), codec, radio (LR2021 01.18,
+  patch 22, clean SPI up to 16 MHz), all eight buttons and the interrupt line, both dials, LEDs, OLED (after the
+  pump-command fix), tones and the 3.5 mm headset loop. Measured facts the firmware now uses:
+  - **Dials:** 2 quarter-steps per click, and **both count down when turned clockwise**: the dial decoder reverses both.
+  - **Jack sense:** about 2990 mV unplugged, 1840 to 2010 mV with a headset: threshold 2500 mV.
+  - **Radio time on air:** 224 µs for 16 bytes, 650 µs for 68, 880 µs for 96. Longer than the estimate the slot plan and
+    the simulations used (a 96-byte packet does not fit a 700 µs slot): the slot plan has to be redone from these.
+  Open: the accelerometer does not answer (reflow or replace the LIS3DH); the charger reports idle with a cell fitted
+  and USB in; the XLR mic loop was 22 dB short of speech level.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

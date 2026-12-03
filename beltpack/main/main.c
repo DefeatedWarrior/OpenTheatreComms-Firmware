@@ -32,9 +32,10 @@
 
 #define TAG "pack"
 
-/* Jack sense thresholds, in millivolts on the 3.5 mm mic line with the bias on. Placeholders
- * until the bring-up `sense` test gives real figures: about 2900 with nothing plugged in. */
-#define JACK_MIC_MAX_MV 2600 /* below this, something is loading the line: a headset mic */
+/* Jack sense thresholds, in millivolts on the 3.5 mm mic line with the bias on. Measured on the
+ * first beltpack (2026-12-03): about 2990 with nothing plugged in, 1840 to 2010 with a headset.
+ * The upper threshold sits halfway. */
+#define JACK_MIC_MAX_MV 2500 /* below this, something is loading the line: a headset mic */
 #define JACK_MIC_MIN_MV 150  /* below this, the line is shorted: a plug with no mic */
 
 #define BUTTON_TAP_MAX_MS 600
