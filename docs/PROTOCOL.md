@@ -3,8 +3,20 @@
 Version 0: still changing until milestone 3. The C code in `common/` is the reference; the Go server mirrors it and both
 are tested against the same byte vectors (in `common/test/`). Multi-byte fields are little-endian.
 
-Not covered yet: the radio settings (FLRC rate, sync word), Ethernet messages between base and server, and audio
-encryption. Slot times below are placeholders until milestone 2 measures the radio.
+Not covered yet: Ethernet messages between base and server, and audio encryption.
+
+## Air
+
+FLRC at 2.6 Mb/s with 3/4 coding, 16-bit preamble, 32-bit sync word, variable length with a 16-bit CRC
+(`components/otc_radio`). Time on air is `otc_airtime_us` in `protocol.h`, the LR20xx driver's own formula:
+
+| Packet | Bytes | On air |
+|---|---|---|
+| Join request | 18 | 120 µs |
+| Beacon, full slot table and a join acknowledgement | 51 | 256 µs |
+| Uplink or downlink, largest | 72 | 342 µs |
+
+The sync word ends 19 µs into a packet; that is when the receiver time-stamps it.
 
 ## Frame
 
@@ -23,7 +35,17 @@ Every cell runs a 20 ms frame, and hops to a new channel every frame.
 - **Downlink slot:** one per pack, carrying that pack's personal mix.
 
 Slot times travel in the beacon in 20 µs units (so 20 µs to 5.1 ms each). `otc_layout_*` in `frame.h` computes where
-each slot starts. With 0.9 ms slots, 9 packs fit; 12 need slots of about 0.7 ms.
+each slot starts. The default plan (`otc_cell_default_config`):
+
+| Part | Time | Why |
+|---|---|---|
+| Beacon | 700 µs | 256 µs on air, then about 320 µs for the pack to read it and prepare its join request (measured on the first beltpack), and margin |
+| Join | 300 µs | 120 µs on air, and time for the base to turn round to uplink slot 0 |
+| Uplink, each of 12 | 480 µs | 342 µs on air, the receive guard, the timing error and the radio's turnaround |
+| Mix gap | 2000 µs | The base or server mixes the previous frame's uplinks; see ARCHITECTURE.md, "Latency" |
+| Downlink, each of 12 | 480 µs | As the uplink |
+
+That is 14.5 ms, leaving 5.5 ms idle. A longer gap (up to 5.1 ms) is there for mixing in the same frame later.
 
 ## Hopping
 
@@ -64,7 +86,11 @@ only with Will's say-so.
 Byte 0 of every packet is the type (high four bits) and flags (low four bits). A flag bit with no meaning yet is sent
 as 0 and ignored when received, so a later version can give it one.
 
-### Uplink (type 4): 8 bytes + control + audio, at most 96 bytes
+### Uplink (type 4): 8 bytes + control + audio, at most 72 bytes in all
+
+A full Opus frame (64 bytes) fills the packet by itself. When a control block does not fit beside a frame's audio, the
+block goes and that frame's audio is left out (the codec's loss recovery fills it in from the next frame). Control
+blocks are rare, so this costs little.
 
 | Byte | Field |
 |---|---|

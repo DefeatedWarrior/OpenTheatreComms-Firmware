@@ -112,7 +112,7 @@ addresses, and the netlist confirms them.
 
 - **2026-11-11. Radio settings in the first radio layer** (`components/otc_radio`), all to be revisited with
   milestone 2's measurements:
-  - FLRC 1.3 Mb/s, 1.33 MHz bandwidth, 3/4 coding, BT 0.5, 16-bit preamble, 32-bit sync word, variable length,
+  - FLRC 1.3 Mb/s, 1.33 MHz bandwidth (2.6 Mb/s from 2026-12-03, below), 3/4 coding, BT 0.5, 16-bit preamble, 32-bit sync word, variable length,
     16-bit CRC. Smallest packet the chip allows is 6 bytes.
   - PA settings from Semtech's reference-board table for 600 to 960 MHz, one row per dBm from -9 to +22. Our module's
     matching differs, so real output power must be measured before it is trusted.
@@ -178,7 +178,7 @@ addresses, and the netlist confirms them.
   Opus stream whatever settings made it.
 
 - **2026-11-20. Pack frame clock:** a second-order loop on beacon timestamps (phase gain 1/4, rate gain 1/32). Its
-  default sync offset is 37 µs: a 16-bit preamble and 32-bit sync word at 1.3 Mb/s. Interrupt latency is added in
+  default sync offset is 37 µs: a 16-bit preamble and 32-bit sync word at 1.3 Mb/s (19 µs at 2.6 Mb/s since 2026-12-03). Interrupt latency is added in
   milestone 2. The loop coasts for 25 frames before dropping the lock, and retakes it from any beacon more than
   300 µs out. The radio task runs on core 0 at priority 23 on a 1 MHz hardware timer. **It skips any transmission it
   reaches later than its guard** rather than sending into the next pack's slot.
@@ -234,20 +234,41 @@ addresses, and the netlist confirms them.
   pump-command fix), tones and the 3.5 mm headset loop. Measured facts the firmware now uses:
   - **Dials:** 2 quarter-steps per click, and **both count down when turned clockwise**: the dial decoder reverses both.
   - **Jack sense:** about 2990 mV unplugged, 1840 to 2010 mV with a headset: threshold 2500 mV.
-  - **Radio time on air:** 224 µs for 16 bytes, 650 µs for 68, 880 µs for 96. Longer than the estimate the slot plan and
-    the simulations used (a 96-byte packet does not fit a 700 µs slot): the slot plan has to be redone from these.
+  - **Radio time on air** (the LR20xx driver's formula, printed by the test, not timed on air): 224 µs for 16 bytes,
+    650 µs for 68, 880 µs for 96. Longer than the estimate the slot plan and the simulations used (a 96-byte packet does not fit a 700 µs slot): the slot plan has to be redone from these.
   Open: the accelerometer does not answer (reflow or replace the LIS3DH); the charger reports idle with a cell fitted
   and USB in; the XLR mic loop was 22 dB short of speech level (no XLR headset was plugged in).
 - **2026-12-03. Beltpack firmware on the first beltpack.** Flash chip ID **204017** (XMC, 8 MB): whether ESP-IDF allows
   auto-suspend on it is still to check. The LR2021 starts and scans with no radio errors. Against the virtual base the
   pack locked at once and missed no beacons in 750 frames, but **every join request was skipped, 234 µs late**: the
   join slot opens 400 µs into the frame, and the beacon alone takes most of that on air, leaving no time to read it and
-  prepare a reply. Together with the measured time on air (about 93 µs + 8.2 µs per byte: 1.3 Mb/s with 3/4 coding is
+  prepare a reply. Together with the true time on air (about 93 µs + 8.2 µs per byte: 1.3 Mb/s with 3/4 coding is
   0.975 Mb/s of data, which the simulations and slot plan ignored), the slot plan has to be redone. The Opus loop takes
   18.7 % of a core on average and 26 % at worst (encode 3.7 ms average, 5.2 ms worst).
+
+- **2026-12-03. FLRC 2.6 Mb/s, packets capped at 72 bytes, a new slot plan** (Will chose the rate). At 1.3 Mb/s a
+  full-size packet is too long for 12 packs a frame. Capping packets at 60 bytes would have fitted 12, but Opus then
+  drops its loss-recovery copy: it only sends it when a frame may be 60 bytes or more at 24 kb/s (`test_codec`, cap
+  swept 52 to 64: error on a lost frame 6 % at 60 and up, 72 to 75 % below). The choices were 11 packs at 1.3 Mb/s
+  with recovery, 12 packs without it, or 2.6 Mb/s. At 2.6 Mb/s:
+  - Time on air halves: 342 µs for a 72-byte packet (`otc_airtime_us`, the driver's formula). The default plan fits
+    12 packs in 14.5 ms (PROTOCOL.md, "Frame").
+  - The cost is range: about 3 dB less sensitivity for the doubled rate. To be measured with two packs.
+  - The signal is 2.67 MHz wide, but the channels are still 1.5 MHz apart, so neighbouring channels overlap. One cell
+    only uses one channel at a time, so this only matters with two or more bases: see section 4.
+  - Packets are capped at 72 bytes in all (8-byte header plus a 64-byte Opus frame), not 96: a control block that does
+    not fit beside the audio replaces that frame's audio. This keeps 2.4 ms more of the frame free than 96-byte slots.
+    The Opus settings are unchanged (24 kb/s, frames up to 64 bytes, loss recovery on).
+  - The simulations, the virtual base and the base's receive windows now use the real time on air and a 19 µs sync
+    offset (was 37 µs, the 1.3 Mb/s figure).
+  - On the first beltpack against the virtual base: joined in 21 ms, then 2374 frames talking with no uplink skipped,
+    no downlink lost and every played frame from the radio. The virtual base sends nothing on air, so 2.6 Mb/s on a
+    real link is still to be tried with two packs (BRINGUP.md, "Milestone 2 on two beltpacks").
 
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
-   unless Will objects. The 2025 class licence text still has to be read before this is fixed.
+   unless Will objects. The 2025 class licence text still has to be read before this is fixed. At 2.6 Mb/s each signal
+   is 2.67 MHz wide, so 1.5 MHz spacing overlaps neighbouring channels. Harmless with one base. With several, the
+   choice is about 4 channels 2.75 MHz apart (918.4 to 926.65 MHz) or 7 overlapping ones: to decide before milestone 8.
 2. Test tone frequency: proceeding with 921.5 MHz, selectable (section 1 row 8).

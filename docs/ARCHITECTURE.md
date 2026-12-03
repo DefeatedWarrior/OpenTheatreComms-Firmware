@@ -16,12 +16,14 @@ has run on real hardware yet.
 
 ## Radio and frame
 
-- LR2021 in FLRC mode, 1.3 Mb/s on air with 3/4 coding (0.975 Mb/s of data), 1.33 MHz channels in 917 to 928 MHz.
+- LR2021 in FLRC mode, 2.6 Mb/s on air with 3/4 coding (1.95 Mb/s of data), 2.67 MHz wide, in 917 to 928 MHz.
+  1.3 Mb/s reaches further, but at that rate only 11 packs fit a frame with full-size audio (DECISIONS.md).
 - Every cell runs a 20 ms frame and hops channel each frame:
   `beacon | join | uplink per pack | mix gap | downlink per pack`.
 - The beacon carries the slot plan, so slot times can change on the base without touching the packs.
 - Audio is never resent. Control messages ride in the same packets and are repeated until acknowledged.
-- Details: `PROTOCOL.md`. Slot times are placeholders until milestone 2 measures the radio.
+- Packets are capped at 72 bytes (342 µs on air). The default plan fits 12 packs in 14.5 ms of the 20 ms frame,
+  with a 2 ms mix gap. Details: `PROTOCOL.md`.
 
 ### Link layer (`common/`, both ends)
 
