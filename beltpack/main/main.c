@@ -17,6 +17,7 @@
 #include "frame_test.h"
 #include "pack_settings.h"
 #include "radio.h"
+#include "ui_task.h"
 #include "driver/gpio.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -155,13 +156,26 @@ static int cmd_show(int argc, char **argv)
     return 0;
 }
 
-/* Send one stored setting to the audio task. False if audio is not running. */
-static bool apply_setting(pack_setting_t which, int32_t v)
+bool pack_jack_present(void)
+{
+    return jack_present;
+}
+
+bool pack_headset_is_jack(void)
+{
+    int32_t h = pack_setting(PS_HEADSET);
+    return h == PS_HEADSET_JACK || (h == PS_HEADSET_AUTO && jack_present);
+}
+
+/* Send one stored setting to the audio task. Levels and brightness need nothing here: the UI
+ * task reads the stored values every tick. False if audio is not running. */
+bool pack_apply_setting(pack_setting_t which, int32_t v)
 {
     if (which == PS_HEADSET) {
         return audio_set(AUDIO_SET_HEADSET, v == PS_HEADSET_JACK || (v == PS_HEADSET_AUTO && jack_present));
     }
-    return audio_set((audio_setting_t)pack_setting_audio_id(which), (int)v);
+    int id = pack_setting_audio_id(which);
+    return id < 0 || audio_set((audio_setting_t)id, (int)v);
 }
 
 static bool parse_int(const char *text, int32_t *out)
@@ -182,7 +196,7 @@ static int cmd_set(int argc, char **argv)
         int err = otc_settings_reset(st);
         bool running = true;
         for (int i = 0; i < PS_COUNT; i++) {
-            running &= apply_setting((pack_setting_t)i, st->values[i]);
+            running &= pack_apply_setting((pack_setting_t)i, st->values[i]);
         }
         printf("back to defaults%s%s\n", err == OTC_OK ? "" : " (but the stored copy could not be erased)",
                running ? "" : "; audio is not running, so they apply at the next start");
@@ -228,7 +242,7 @@ static int cmd_set(int argc, char **argv)
     if (err != OTC_OK) {
         printf("%s: changed, but could not be stored: it will be lost at power-off\n", argv[1]);
     }
-    if (!apply_setting((pack_setting_t)index, v)) {
+    if (!pack_apply_setting((pack_setting_t)index, v)) {
         printf("%s: kept; audio is not running (see the start-up log), so it applies at the next start\n",
                argv[1]);
     }
@@ -375,6 +389,7 @@ void app_main(void)
     /* The radio runs whether or not audio started: a pack with a faulty codec chip still
      * keeps its slot and its keys still talk to the base. */
     radio_start();
+    ui_start(&bus, &exp_main);
     jack_sense_init();
     start_console();
     ESP_LOGI(TAG, "beltpack: type 'help'. Side button: tap = flashlight, hold = off.");

@@ -294,6 +294,15 @@ addresses, and the netlist confirms them.
   room left on the audio core for other work: `stats` now counts frames over 20 ms to show any squeeze. If the UI or
   anything else on that core pushes it over, the fallbacks are 8 kHz without recovery at complexity 1, or 6 kHz.
 
+- **2026-12-03. Beltpack UI controls** (Will's choices). Each dial sets the listen level of whichever key of its
+  pair was pressed last, starting with keys 1 and 3; the brief gives each dial two keys but not how to pick one.
+  The earpiece volume is Menu held while turning either dial; a quick tap of Menu still opens the menu, so a turn
+  during the press (or a press over 600 ms) is never a tap. Talk keys always work with the menu open. The menu
+  holds the settings a user may need mid-show (volume, sidetone, headset, mic boost, brightness) and an info page;
+  codec settings stay on the console. Until the virtual base or a real one sends key profiles, keys are "CH 1" to
+  "CH 4" in auto mode. The virtual base (`radio sim`) mirrors calls and talk to every pack, itself included, so one
+  pack alone can check the call buzz and lights.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

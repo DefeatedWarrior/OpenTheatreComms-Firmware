@@ -30,6 +30,11 @@ static const otc_setting_def_t DEFS[PS_COUNT] = {
     [PS_VBR] = {"vbr", 0, 1, 1, NULL, 0, "variable bit rate, never over the slot"},
     [PS_BAND] = {"band", 4000, 8000, 8000, BANDS, 3, "highest audio frequency sent, Hz"},
     [PS_DEPTH] = {"depth", 1, 4, 2, NULL, 0, "playout buffer, frames (2 can rebuild a lost one)"},
+    [PS_LEVEL1] = {"lvl1", 0, 15, 10, NULL, 0, "listen level of talk key 1 (left dial)"},
+    [PS_LEVEL2] = {"lvl2", 0, 15, 10, NULL, 0, "listen level of talk key 2 (left dial)"},
+    [PS_LEVEL3] = {"lvl3", 0, 15, 10, NULL, 0, "listen level of talk key 3 (right dial)"},
+    [PS_LEVEL4] = {"lvl4", 0, 15, 10, NULL, 0, "listen level of talk key 4 (right dial)"},
+    [PS_BRIGHT] = {"bright", 1, 8, 6, NULL, 0, "screen and key light brightness"},
 };
 
 static int32_t values[PS_COUNT];
@@ -97,6 +102,11 @@ int pack_setting_audio_id(pack_setting_t which)
         [PS_VBR] = AUDIO_SET_VBR,
         [PS_BAND] = AUDIO_SET_BAND,
         [PS_DEPTH] = AUDIO_SET_DEPTH,
+        [PS_LEVEL1] = -1,
+        [PS_LEVEL2] = -1,
+        [PS_LEVEL3] = -1,
+        [PS_LEVEL4] = -1,
+        [PS_BRIGHT] = -1,
     };
     return ids[which];
 }

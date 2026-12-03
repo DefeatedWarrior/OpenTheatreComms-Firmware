@@ -145,8 +145,15 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
 
 - **Core 0:** the radio task only (priority 23, static stack), driven by the frame clock below
   (`beltpack/main/radio.c`, see "Radio task").
-- **Core 1:** the audio task (priority 20, static 48 kB stack; Opus needs about 25 kB) and the control loop
-  (`app_main`: side button, jack sense, later keys, dials, display, battery).
+- **Core 1:** the audio task (priority 20, static 48 kB stack; Opus needs about 25 kB), the UI task (priority 5,
+  every 20 ms: keys, buttons, dials, screen, lights, motor, fuel gauge; `beltpack/main/ui_task.c`) and the control
+  loop (`app_main`: side button, jack sense).
+- **UI:** the logic and screens are `components/otc_ui`, portable C tested on the Mac; the UI task only reads the
+  chips, feeds it, and carries out its answer. Talk and call go to the radio task through its queue (never
+  waiting), levels go to the base as a LEVELS control message, and settings changed from the pack are in force at
+  once and written to NVS 2 s after the last change, so turning a dial does not write flash on every click. The
+  dials use the pulse counters (full quadrature, 2 counts a click). The screen is redrawn only when the picture
+  changes, at most 10 times a second. Controls and lights: `docs/OPERATING.md`.
 - **Memory:** nothing is allocated once running. Opus states are static (15.3 kB encoder, 18.4 kB decoder), tasks and
   queues are static, and tasks talk through fixed-size queues.
 - **Power:** the bootloader raises PWR_HOLD (`boot/pwr_hold`), the app latches it. Side button: tap = flashlight,
@@ -253,6 +260,7 @@ for walk tests.
 | `common/` | Packet formats, frame timing, hopping, control retries, talk-key logic, join authentication, the pack's frame clock, the link logic for both ends (pack and cell) with a simulated air, and a virtual base for testing a pack's radio task | Tested on the Mac |
 | `components/otc_drivers/` | Chip drivers: expander, LED driver, gauge, accelerometer, OLED, codec chip | Tested on the Mac |
 | `components/otc_audio/` | Opus wrapper, playout buffer, drift buffer, mixer | Tested on the Mac; Opus timed on an ESP32-S3 |
+| `components/otc_ui/` | Beltpack UI: keys, dials, menu, lights, motor, screens | Tested on the Mac |
 | `components/otc_settings/` | Stored settings: table, checks, load and save through a store | Tested on the Mac and on an ESP32-S3 |
 | `components/opus/` | libopus 1.6.1, unmodified, fixed point | Tested on the Mac through `otc_audio` |
 | `components/lr20xx_driver/` | Semtech's radio driver, unmodified | Built |

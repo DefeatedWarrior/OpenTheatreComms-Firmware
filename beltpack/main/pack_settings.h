@@ -25,6 +25,11 @@ typedef enum {
     PS_VBR,
     PS_BAND,
     PS_DEPTH,
+    PS_LEVEL1, /* listen level of talk key 1..4, 0..15 (set with the dials) */
+    PS_LEVEL2,
+    PS_LEVEL3,
+    PS_LEVEL4,
+    PS_BRIGHT, /* screen and lights, 1..8 */
     PS_COUNT
 } pack_setting_t;
 
@@ -44,7 +49,18 @@ int32_t pack_setting(pack_setting_t which);
  * headset setting is "by jack sense". */
 void pack_settings_to_audio(audio_settings_t *out, bool jack_in_use);
 
-/* The audio setting a stored setting drives, or -1 for the headset (handled by the caller). */
+/* The audio setting a stored setting drives, or -1 for one that is not an audio setting
+ * (the headset, handled by the caller; levels and brightness, handled by the UI task). */
 int pack_setting_audio_id(pack_setting_t which);
+
+/* Carry out a setting just changed (main.c): to the audio task, or picked up by the UI task.
+ * False if it could not be applied now (audio not running). */
+bool pack_apply_setting(pack_setting_t which, int32_t v);
+
+/* Jack sense's verdict: a 3.5 mm headset with a mic is plugged in (main.c). */
+bool pack_jack_present(void);
+
+/* The headset in use: true for 3.5 mm, false for XLR. */
+bool pack_headset_is_jack(void);
 
 #endif /* PACK_SETTINGS_H */

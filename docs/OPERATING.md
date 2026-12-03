@@ -1,0 +1,61 @@
+# Operating
+
+How to use the system during a show. Grows as each part is built; today it covers the beltpack.
+
+## Beltpack
+
+### Controls
+
+| Control | What it does |
+|---|---|
+| Talk keys 1 to 4 | Talk on that key's channel. Tap: stays on (tap again to stop). Hold: talks while held. Double-tap: calls the people on that channel. They work at any time, menu open or not |
+| Left dial | Listen level (0 to 15) of key 1 or key 2, whichever was pressed last (key 1 at power-on) |
+| Right dial | The same for keys 3 and 4 (key 3 at power-on) |
+| Menu, held while turning either dial | Earpiece volume |
+| Menu, quick tap | Open or close the menu |
+| Function, held | Talk back to whoever last called you (Reply) |
+| Back | In the menu: back a step. Otherwise: forget the last caller |
+| Side button | Tap: flashlight. Hold 1.5 s until it buzzes, then let go: off |
+
+A small bar under a key's level shows which key each dial sets. Turning a dial shows the level on the bottom line
+and outlines that key's bar; holding Menu and turning shows the volume across the screen.
+
+### Menu
+
+Turn either dial to move, **Function** to pick and again to finish, **Back** to go back. It closes by itself
+after 20 seconds untouched. Changes take effect at once and are kept through power-off.
+
+| Entry | Sets |
+|---|---|
+| Volume | Earpiece volume, dB |
+| Sidetone | How loud you hear yourself: Off, 1 to 8 |
+| Headset | Auto (by what is plugged into the 3.5 mm socket), XLR or 3.5 mm |
+| Mic boost | Extra microphone level for the headset in use, dB |
+| Brightness | Screen and key lights, 1 to 8 |
+| Info | Pack and cell number, signal, battery, headset in use |
+
+### Screen
+
+- **Top line:** signal bars and this pack's number (P3), or "Searching", "Joining", "No radio"; battery charge
+  (a + while charging).
+- **Middle:** one column per key: its name (white on black, or black on white while you are talking on it) and its
+  listen level.
+- **Bottom line:** a call ("Call: Pack 7", shown for 10 s after it ends), "Reply: Pack 7" while Function is held,
+  or the level being set.
+
+### Lights
+
+| Light | Meaning |
+|---|---|
+| Key, dim white | Ready |
+| Key, green | Someone is talking on that channel |
+| Key, red | You are talking on it |
+| Key, red flashing | You are calling on it |
+| Key, amber flashing | Someone is calling you on it (with three buzzes) |
+| Key, off | No channel on that key |
+| Left status, green | Connected to a base |
+| Left status, amber flashing | Looking for a base, or joining |
+| Left status, red | The radio is not working |
+| Right status, amber | Charging |
+| Right status, green | Charged (on USB) |
+| Right status, red flashing | Battery under 15 % |

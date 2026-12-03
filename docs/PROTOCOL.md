@@ -169,7 +169,11 @@ from zero when a pack joins. See `ctrl.h`.
 | 0x12 | Name | to pack |
 | 0x13 | Configuration | to pack |
 
-Payload formats for 0x02 and 0x10 onwards are defined in milestone 4.
+Payload formats for 0x02, 0x10, 0x12 and 0x13 are defined in milestone 4.
+
+**Listen levels (0x11)**, 4 bytes: the listen level of talk keys 1 to 4, 0 (off) to 15 (full), one byte each. A pack
+sends it whenever a dial changes a level and again after every join; the base answers with its own when it changes
+them (for example from the web UI), and the pack takes those as its new levels.
 
 ## Talk keys
 
@@ -178,6 +182,8 @@ Payload formats for 0x02 and 0x10 onwards are defined in milestone 4.
 - **Latching:** each press toggles talk.
 - **Momentary:** talk while held.
 - **Auto:** a tap latches; a hold (400 ms or more) talks only while held; any press on a latched key unlatches it.
+- **Reply:** the pack's Function button, held, sets `reply` in the uplink and sends audio: the base routes it to
+  the pack that last called (the downlink's `caller_id`).
 - **Call:** a second tap within 350 ms of a tap sends a call on that key, for as long as it is held and at least one
   second. A double-tap leaves the key's talk state as it was before the first tap.
 
