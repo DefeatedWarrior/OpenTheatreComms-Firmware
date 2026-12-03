@@ -316,6 +316,10 @@ addresses, and the netlist confirms them.
   Will bridged R5: it charges (`battery` shows "charging", the cell rose to 3726 mV at once). Any pack with its cell on
   J11 needs R5; one on the spring pins with the pack's NTC must not have it.
 
+- **2026-12-03. Home screen: tiles with a talk banner** (Will chose it from renders of rows, tiles and a big talk
+  screen). Tiles keep every key's level in view, paired as the dials are; the banner gives the big, glanceable "who
+  am I talking to" for 1.5 s when something starts, and for the whole of an incoming call.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

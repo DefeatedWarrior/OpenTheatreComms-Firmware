@@ -18,8 +18,8 @@ How to use the system during a show. Grows as each part is built; today it cover
 | Back and Menu, held together for a second | Lock or unlock. Locked, the dials, Menu and Back do nothing (a padlock shows); talk keys and Reply still work |
 | Side button | Tap: flashlight. Hold 1.5 s until it buzzes, then let go: off |
 
-A small bar under a key's level shows which key each dial sets. Turning a dial shows the level on the bottom line
-and outlines that key's bar; holding Menu and turning shows the volume across the screen.
+A corner triangle on a key's tile shows which key each dial sets. Turning a dial shows the level on the bottom line
+and outlines that key's tile; holding Menu and turning shows the volume across the screen.
 
 ### Menu
 
@@ -42,8 +42,11 @@ after 20 seconds untouched. Changes take effect at once and are kept through pow
 - **At power-on:** the pack's name and firmware version for 1.5 s. Talk keys always start closed.
 - **Top line:** signal bars and the pack's name from the base (or its number, P3), or "Searching", "Joining",
   "No radio"; a padlock when locked; battery charge (a + while charging).
-- **Middle:** one column per key: its name (white on black, or black on white while you are talking on it) and its
-  listen level.
+- **Middle:** a tile per key, laid out as the dials pair them (keys 1 and 2 on the left, 3 and 4 on the right): its
+  name, listen level and level bar. A tile fills in white while you talk on it; a small corner triangle marks the key
+  each dial sets; the tile being turned gets a thick outline.
+- **Banner:** when you start talking, calling or replying, it says so in big letters for 1.5 s ("TALK CH 3",
+  "CALL CH 2", "REPLY P7"); while someone is calling you it stays up ("P7 CALLS").
 - **Bottom line:** a call ("Call: Pack 7", shown for 10 s after it ends), "Reply: Pack 7" while Function is held,
   or the level being set; "Weak signal" when the link is poor; otherwise who is talking ("P7 on CH 2").
 - **Notices:** "Locked", "Talk off by base" (the base switched your talk keys off, with one buzz) and the like show on

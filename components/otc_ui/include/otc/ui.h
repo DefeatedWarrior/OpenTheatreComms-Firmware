@@ -54,6 +54,7 @@ extern "C" {
 #define OTC_UI_SPLASH_MS 1500        /* the start-up screen */
 #define OTC_UI_DIM_STEP_MS 10000     /* the dim setting counts in these */
 #define OTC_UI_TALK_OFF_BUZZ_MS 300
+#define OTC_UI_POPUP_MS 1500         /* "TALK CH 3" in big letters when talk, a call or Reply starts */
 
 /* Lights, in this order (the UI task maps them to the LED driver's outputs). */
 enum { OTC_UI_LED_KEY1, OTC_UI_LED_KEY2, OTC_UI_LED_KEY3, OTC_UI_LED_KEY4, OTC_UI_LED_LINK, OTC_UI_LED_BATTERY,
@@ -159,6 +160,7 @@ typedef struct {
     /* this tick's outputs, for drawing */
     uint8_t talk_mask, call_mask;
     bool replying;
+    uint32_t popup_until;   /* the big talk banner shows until then */
     /* lock */
     bool locked, lock_combo_done;
     uint32_t lock_combo_ms;

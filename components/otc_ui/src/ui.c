@@ -339,6 +339,10 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
     out->changed = navigate(ui, in, &was);
     sync_modes(ui); /* a mode just changed in the menu applies now */
     out->reply = in->func && ui->screen == OTC_UI_HOME && ui->last_caller != 0;
+    /* Something new started: a key opened, a call, Reply. Say so in big letters. */
+    if ((out->talk_mask & ~ui->talk_mask) || (out->call_mask & ~ui->call_mask) || (out->reply && !ui->replying)) {
+        ui->popup_until = now_ms + OTC_UI_POPUP_MS;
+    }
     ui->replying = out->reply;
     ui->talk_mask = out->talk_mask;
     ui->call_mask = out->call_mask;

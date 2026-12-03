@@ -212,7 +212,7 @@ static void test_talk_in_menu(void)
     run(OTC_UI_TICK_MS);
     CHECK_EQ(out.talk_mask, 0);
 
-    /* A tap latches, at home too; the label shows it. */
+    /* A tap latches, at home too: a big banner, then key 1's tile filled in. */
     tap(&in.back);
     tap(&in.key[0]);
     run(500);
@@ -220,8 +220,12 @@ static void test_talk_in_menu(void)
     CHECK(out.led[OTC_UI_LED_KEY1].r > 0 && out.led[OTC_UI_LED_KEY1].g == 0);
     otc_fb_t fb;
     otc_ui_draw(&ui, &fb);
-    CHECK(lit(&fb, 1, 10, 30, 9) > 150);  /* key 1's label inverted */
-    CHECK(lit(&fb, 33, 10, 30, 9) < 60); /* key 2's not */
+    CHECK(lit(&fb, 0, 18, OTC_FB_WIDTH, 26) > 1800); /* the banner */
+    dump("talk on key 1: banner");
+    run(OTC_UI_POPUP_MS);
+    otc_ui_draw(&ui, &fb);
+    CHECK(lit(&fb, 2, 11, 60, 19) > 700);  /* key 1's tile filled */
+    CHECK(lit(&fb, 66, 11, 60, 19) < 500); /* key 3's not (filled is about 1100) */
     dump("key 1 latched");
 }
 
@@ -316,7 +320,7 @@ static void test_lights(void)
     CHECK_EQ(out.led[OTC_UI_LED_KEY4].r + out.led[OTC_UI_LED_KEY4].g + out.led[OTC_UI_LED_KEY4].b, 0);
     otc_fb_t fb;
     otc_ui_draw(&ui, &fb);
-    CHECK_EQ(lit(&fb, 96, 19, 32, 34), 0);
+    CHECK_EQ(lit(&fb, 66, 42, 60, 10), 0); /* key 4's tile: no level bar */
     CHECK(strcmp(ui.label[0], "DSM") == 0);
     dump("key 1 named, key 4 unused");
 }

@@ -1,10 +1,13 @@
 /*
  * The screens, on the 128x64 OLED:
  *
- *   Home   status bar (signal and pack number, or link state; battery), then one 32-pixel
- *          column per key: its label (shown inverted while talking), its listen level as a
- *          bar, and a mark under the key each dial sets. The bottom line shows the call,
- *          the reply, or the level being set.
+ *   Home   status bar (signal and pack number, or link state; battery), then a tile per key,
+ *          laid out as the dials pair them (keys 1-2 on the left, 3-4 on the right): its
+ *          label, level and level bar, filled in while talking, a mark on the key each dial
+ *          sets, a thick outline on the one being turned. The bottom line shows notices,
+ *          the level being set, the call, the reply, a weak signal or who is talking.
+ *          Over it, for OTC_UI_POPUP_MS when talk, a call or Reply starts (and for as long as
+ *          someone is calling this pack): a banner in big letters, "TALK CH 3".
  *   Volume while Menu is held and turned: the earpiece volume, big.
  *   Menu   a list with each entry's current value; Edit shows one value big.
  *   Start  for OTC_UI_SPLASH_MS: the name and the firmware version.
@@ -16,7 +19,9 @@
 #include "ui_private.h"
 
 #define W OTC_FB_WIDTH
-#define COL (W / OTC_UI_KEYS)
+#define TILES_TOP 10
+#define TILE_W (W / 2 - 2)
+#define TILE_H 21
 
 static bool before(uint32_t a, uint32_t b)
 {
@@ -130,6 +135,82 @@ static void status_bar(const otc_ui_t *ui, otc_fb_t *fb)
     text_right(fb, x - 2, 0, buf, true);
 }
 
+/* One key's tile: keys 1-2 down the left, 3-4 down the right. */
+static void tile(const otc_ui_t *ui, otc_fb_t *fb, int k)
+{
+    const int w = TILE_W, h = TILE_H;
+    int x = (k / 2) * (W / 2) + 1, y = TILES_TOP + (k % 2) * (h + 2);
+    bool talk = ui->talk_mask & (1u << k), on = !talk;
+    if (talk) {
+        otc_fb_fill(fb, x, y, w, h, true);
+    } else {
+        otc_fb_rect(fb, x, y, w, h, true);
+        if (ui->level_key == k) { /* the one being turned: a thick outline */
+            otc_fb_rect(fb, x + 1, y + 1, w - 2, h - 2, true);
+        }
+    }
+    if (ui->selected[k / 2] == k) { /* the dial's key: a corner triangle */
+        for (int i = 0; i < 5; i++) {
+            otc_fb_fill(fb, x + 2, y + 2 + i, 5 - i, 1, on);
+        }
+    }
+    otc_fb_text(fb, x + 9, y + 3, ui->label[k], 1, on);
+    if (ui->keys[k].mode == OTC_KEY_OFF) {
+        return;
+    }
+    char n[4];
+    int32_t lvl = ui->set.value[OTC_UI_SET_LEVEL1 + k];
+    snprintf(n, sizeof n, "%d", (int)lvl);
+    otc_fb_text(fb, x + w - 3 - text_width(n, 1), y + 3, n, 1, on);
+    otc_fb_rect(fb, x + 4, y + 12, w - 8, 7, on);
+    otc_fb_fill(fb, x + 6, y + 14, (int)(lvl * (w - 12) / OTC_UI_LEVEL_MAX), 3, on);
+}
+
+/* What is going on, in big letters, over the tiles. */
+static void popup(const otc_ui_t *ui, otc_fb_t *fb)
+{
+    char buf[24];
+    const otc_ui_status_t *st = &ui->st;
+    buf[0] = 0;
+    if (st->called) {
+        if (st->caller_id) {
+            snprintf(buf, sizeof buf, "P%u CALLS", (unsigned)st->caller_id);
+        } else {
+            snprintf(buf, sizeof buf, "CALL");
+        }
+    } else if (before(ui->now_ms, ui->popup_until)) {
+        uint8_t keys = ui->call_mask ? ui->call_mask : ui->talk_mask;
+        const char *verb = ui->call_mask ? "CALL" : "TALK";
+        int n = 0, first = -1;
+        for (int k = 0; k < OTC_UI_KEYS; k++) {
+            if (keys & (1u << k)) {
+                first = first < 0 ? k : first;
+                n++;
+            }
+        }
+        if (ui->replying) {
+            snprintf(buf, sizeof buf, "REPLY P%u", (unsigned)ui->last_caller);
+        } else if (n == 1) {
+            snprintf(buf, sizeof buf, "%s %s", verb, ui->label[first]);
+        } else if (n > 1) {
+            int len = snprintf(buf, sizeof buf, "%s ", verb);
+            for (int k = 0; k < OTC_UI_KEYS; k++) {
+                if (keys & (1u << k)) {
+                    len += snprintf(buf + len, sizeof buf - (size_t)len, "%s%d", len > 5 ? "+" : "", k + 1);
+                }
+            }
+        }
+    }
+    if (!buf[0]) {
+        return;
+    }
+    /* Ten big characters fit; anything longer falls back to normal size. */
+    int scale = text_width(buf, 2) <= W - 6 ? 2 : 1;
+    otc_fb_fill(fb, 0, TILES_TOP, W, 2 * TILE_H + 2, false); /* the tiles make way */
+    otc_fb_fill(fb, 1, 18, W - 2, 26, true);
+    text_centered(fb, W / 2, scale == 2 ? 23 : 27, buf, scale, false);
+}
+
 static void home(const otc_ui_t *ui, otc_fb_t *fb)
 {
     status_bar(ui, fb);
@@ -145,27 +226,8 @@ static void home(const otc_ui_t *ui, otc_fb_t *fb)
         return;
     }
 
-    const int bar_top = 21, bar_h = 26;
     for (int k = 0; k < OTC_UI_KEYS; k++) {
-        int x = k * COL, cx = x + COL / 2;
-        bool talk = ui->talk_mask & (1u << k);
-        if (talk) {
-            otc_fb_fill(fb, x + 1, 10, COL - 2, 9, true);
-        }
-        text_centered(fb, cx, 11, ui->label[k], 1, !talk);
-        if (ui->keys[k].mode == OTC_KEY_OFF) {
-            continue;
-        }
-        int32_t lvl = ui->set.value[OTC_UI_SET_LEVEL1 + k];
-        int fill = (int)(lvl * (bar_h - 4) / OTC_UI_LEVEL_MAX);
-        otc_fb_rect(fb, cx - 5, bar_top, 10, bar_h, true);
-        if (ui->level_key == k) { /* the one being turned: a second outline */
-            otc_fb_rect(fb, cx - 7, bar_top - 2, 14, bar_h + 4, true);
-        }
-        otc_fb_fill(fb, cx - 3, bar_top + bar_h - 2 - fill, 6, fill, true);
-        if (ui->selected[k / 2] == k) {
-            otc_fb_fill(fb, cx - 5, bar_top + bar_h + 3, 10, 2, true);
-        }
+        tile(ui, fb, k);
     }
 
     /* Bottom line: what matters most right now. */
@@ -202,6 +264,7 @@ static void home(const otc_ui_t *ui, otc_fb_t *fb)
         }
         text_centered(fb, W / 2, 56, buf, 1, !invert);
     }
+    popup(ui, fb);
 }
 
 static void menu(const otc_ui_t *ui, otc_fb_t *fb)
