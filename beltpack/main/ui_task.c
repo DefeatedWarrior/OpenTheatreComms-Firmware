@@ -90,7 +90,9 @@ static void ui_settings_from_store(otc_ui_settings_t *out)
 
 static void dials_init(void)
 {
-    static const int pins[2][2] = {{BP_GPIO_ENC_L_A, BP_GPIO_ENC_L_B}, {BP_GPIO_ENC_R_A, BP_GPIO_ENC_R_B}};
+    /* The board's "L" encoder lines (IO38/39) come from the dial on the right as the pack is
+     * held, and "R" (IO40/41) from the one on the left (found on the first pack, 2026-12-03). */
+    static const int pins[2][2] = {{BP_GPIO_ENC_R_A, BP_GPIO_ENC_R_B}, {BP_GPIO_ENC_L_A, BP_GPIO_ENC_L_B}};
     for (int d = 0; d < 2; d++) {
         const pcnt_unit_config_t unit = {.low_limit = -1000, .high_limit = 1000, .flags.accum_count = 1};
         const pcnt_glitch_filter_config_t filter = {.max_glitch_ns = 1000};
