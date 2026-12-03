@@ -430,7 +430,10 @@ static void test_talk_off(void)
     tap(&in.key[3]);
     run(500);
     CHECK_EQ(out.talk_mask, 0x9);
-    otc_ui_talk_off(&ui);
+    otc_ui_talk_off(&ui, 0x1); /* key 1 only */
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(out.talk_mask, 0x8);
+    otc_ui_talk_off(&ui, 0xf);
     int buzz = 0;
     for (int i = 0; i < 25; i++) {
         run(OTC_UI_TICK_MS);

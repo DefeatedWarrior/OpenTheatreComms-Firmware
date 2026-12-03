@@ -178,8 +178,9 @@ void otc_ui_init(otc_ui_t *ui, const otc_ui_settings_t *set, const char *version
 /* A key's label (from its key profile; "CH 1" .. "CH 4" until one arrives). */
 void otc_ui_set_key_label(otc_ui_t *ui, uint8_t key, const char *label);
 
-/* The base switched every talk key off ("all talk off"): close them, buzz, and say so. */
-void otc_ui_talk_off(otc_ui_t *ui);
+/* The base switched talk keys off ("all talk off"; bit n = key n+1): close them, buzz, and
+ * say so. */
+void otc_ui_talk_off(otc_ui_t *ui, uint8_t keys);
 
 /* A setting changed elsewhere (the console, or the headset swapped so Mic boost now means
  * the other one). Clamped to its limits; not reported back as a change. */

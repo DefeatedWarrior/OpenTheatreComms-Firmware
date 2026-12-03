@@ -302,6 +302,14 @@ addresses, and the netlist confirms them.
   codec settings stay on the console. Until the virtual base or a real one sends key profiles, keys are "CH 1" to
   "CH 4" in auto mode. The virtual base (`radio sim`) mirrors calls and talk to every pack, itself included, so one
   pack alone can check the call buzz and lights.
+- **2026-12-03. More pack UI** (Will: "start it all"). Key modes per key in the menu (stored on the pack until key
+  profiles from the base exist); a lock on Back + Menu held for a second that leaves talk and Reply working; the screen
+  and "ready" lights dim after 30 s untouched (a setting, Never allowed); a start-up screen with the version; hours
+  of battery left from the fuel gauge's drain rate; "Weak signal" at one bar or less. Three new control messages,
+  so the base can name packs, switch talk off, and say who is talking: NAME (0x12) now has a format, TALK_OFF (0x14) and
+  TALKERS (0x15) are new (`docs/PROTOCOL.md`). Talkers go as a control message, not in the downlink header, because
+  they change only when someone starts or stops and the header has no room to spare at 72 bytes. The virtual base
+  sends TALKERS by itself and the others from the console (`radio say`).
 
 ## 4. Waiting on Will
 

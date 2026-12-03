@@ -15,6 +15,7 @@ How to use the system during a show. Grows as each part is built; today it cover
 | Menu, quick tap | Open or close the menu |
 | Function, held | Talk back to whoever last called you (Reply) |
 | Back | In the menu: back a step. Otherwise: forget the last caller |
+| Back and Menu, held together for a second | Lock or unlock. Locked, the dials, Menu and Back do nothing (a padlock shows); talk keys and Reply still work |
 | Side button | Tap: flashlight. Hold 1.5 s until it buzzes, then let go: off |
 
 A small bar under a key's level shows which key each dial sets. Turning a dial shows the level on the bottom line
@@ -32,22 +33,27 @@ after 20 seconds untouched. Changes take effect at once and are kept through pow
 | Headset | Auto (by what is plugged into the 3.5 mm socket), XLR or 3.5 mm |
 | Mic boost | Extra microphone level for the headset in use, dB |
 | Brightness | Screen and key lights, 1 to 8 |
-| Info | Pack and cell number, signal, battery, headset in use |
+| Dim after | Dim the screen and the "ready" lights after 10 to 120 s untouched, or Never. Any key, button, dial or call wakes it |
+| Key 1 mode .. Key 4 mode | Latch (tap on, tap off), Hold (talk while held), Auto (tap latches, hold is momentary) or Off |
+| Info | Name, pack and cell number, signal, battery and hours left, headset in use, firmware version |
 
 ### Screen
 
-- **Top line:** signal bars and this pack's number (P3), or "Searching", "Joining", "No radio"; battery charge
-  (a + while charging).
+- **At power-on:** the pack's name and firmware version for 1.5 s. Talk keys always start closed.
+- **Top line:** signal bars and the pack's name from the base (or its number, P3), or "Searching", "Joining",
+  "No radio"; a padlock when locked; battery charge (a + while charging).
 - **Middle:** one column per key: its name (white on black, or black on white while you are talking on it) and its
   listen level.
 - **Bottom line:** a call ("Call: Pack 7", shown for 10 s after it ends), "Reply: Pack 7" while Function is held,
-  or the level being set.
+  or the level being set; "Weak signal" when the link is poor; otherwise who is talking ("P7 on CH 2").
+- **Notices:** "Locked", "Talk off by base" (the base switched your talk keys off, with one buzz) and the like show on
+  the bottom line for 2 s.
 
 ### Lights
 
 | Light | Meaning |
 |---|---|
-| Key, dim white | Ready |
+| Key, dim white | Ready (off while the screen is dimmed) |
 | Key, green | Someone is talking on that channel |
 | Key, red | You are talking on it |
 | Key, red flashing | You are calling on it |

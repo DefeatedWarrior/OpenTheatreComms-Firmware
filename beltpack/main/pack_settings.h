@@ -30,6 +30,11 @@ typedef enum {
     PS_LEVEL3,
     PS_LEVEL4,
     PS_BRIGHT, /* screen and lights, 1..8 */
+    PS_DIM,    /* dim after this many 10 s untouched, 0 = never */
+    PS_MODE1,  /* talk key 1..4 mode: 0 latch, 1 momentary, 2 auto, 3 off */
+    PS_MODE2,
+    PS_MODE3,
+    PS_MODE4,
     PS_COUNT
 } pack_setting_t;
 

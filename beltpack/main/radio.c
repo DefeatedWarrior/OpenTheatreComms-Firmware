@@ -54,10 +54,12 @@ static const uint8_t DEV_KEY[OTC_KEY_BYTES] = {'O', 'T', 'C', ' ', 'd', 'e', 'v'
 static StackType_t task_stack[RADIO_STACK_BYTES / sizeof(StackType_t)];
 static StaticTask_t task_tcb;
 
-typedef enum { CMD_BACKEND, CMD_TALK, CMD_KEYS, CMD_BATTERY, CMD_LEVELS } radio_cmd_kind_t;
+typedef enum { CMD_BACKEND, CMD_TALK, CMD_KEYS, CMD_BATTERY, CMD_LEVELS, CMD_SAY } radio_cmd_kind_t;
 typedef struct {
     radio_cmd_kind_t kind;
     int32_t a, b, c;
+    uint8_t type, len; /* CMD_SAY: a control message for the virtual or test base to send */
+    uint8_t data[OTC_NAME_MAX_BYTES];
 } radio_cmd_t;
 static StaticQueue_t cmd_storage;
 #define CMD_QUEUE 8
@@ -232,6 +234,11 @@ static struct {
     /* each slot's audio this frame, for the test mix */
     uint16_t echo_seq[OTC_MAX_SLOTS];
     uint8_t pack_id[OTC_MAX_SLOTS], keys[OTC_MAX_SLOTS], calls[OTC_MAX_SLOTS];
+    /* who talks on each key's channel, and what the packs were last told */
+    uint8_t talkers[4], talkers_sent[4];
+    /* a control message from the console, waiting to be sent */
+    bool say_pending;
+    uint8_t say_type, say_len, say[OTC_NAME_MAX_BYTES];
     uint8_t echo_len[OTC_MAX_SLOTS];
     uint8_t echo[OTC_MAX_SLOTS][OTC_AUDIO_MAX_BYTES];
 } v;
@@ -249,6 +256,14 @@ static void v_on_uplink(void *ctx, uint32_t frame, uint8_t slot, const otc_uplin
     v.pack_id[slot] = u->pack_id;
     v.keys[slot] = u->key_mask;
     v.calls[slot] = u->call_mask;
+    for (int k = 0; k < 4; k++) {
+        bool on = u->key_mask & (1u << k);
+        if (on && v.talkers[k] == 0) {
+            v.talkers[k] = u->pack_id; /* the first to start talking */
+        } else if (!on && v.talkers[k] == u->pack_id) {
+            v.talkers[k] = 0;
+        }
+    }
     v.echo_len[slot] = u->audio != NULL ? u->audio_len : 0;
     if (v.echo_len[slot] > 0) {
         memcpy(v.echo[slot], u->audio, v.echo_len[slot]);
@@ -301,6 +316,26 @@ static void v_on_join(void *ctx, uint8_t slot, uint8_t pack_id, const uint8_t ui
     (void)pack_id;
     (void)uid;
     status.v_joins++;
+}
+
+static radio_backend_t backend; /* defined with the task below */
+
+/* Between radio operations: the virtual or test base's own control messages to the pack
+ * (the first pack, for the test base). Retried until the link takes them. */
+static void base_extras(void)
+{
+    uint8_t pid = backend == RADIO_BACKEND_VIRTUAL ? plink.pack_id : v.pack_id[0];
+    if (pid == OTC_PACK_ID_NONE) {
+        return;
+    }
+    if (v.say_pending) {
+        if (otc_cell_send_ctrl(&v.cell, pid, v.say_type, v.say, v.say_len)) {
+            v.say_pending = false;
+        }
+    } else if (memcmp(v.talkers, v.talkers_sent, sizeof v.talkers) != 0 &&
+               otc_cell_send_ctrl(&v.cell, pid, OTC_CTRL_TALKERS, v.talkers, sizeof v.talkers)) {
+        memcpy(v.talkers_sent, v.talkers, sizeof v.talkers);
+    }
 }
 
 static void cell_start(uint32_t start_us)
@@ -395,6 +430,18 @@ static void hook_on_ctrl(void *ctx, const otc_ctrl_block_t *b)
     (void)ctx;
     status.ctrl_received++;
     status.ctrl_last_type = b->type; /* key profiles and the rest arrive in milestone 4 */
+    if (b->type == OTC_CTRL_NAME && b->len <= OTC_NAME_MAX_BYTES) {
+        for (int i = 0; i < b->len; i++) {
+            uint8_t c = b->data[i];
+            status.name[i] = (char)(c >= 0x20 && c < 0x7f ? c : '?');
+        }
+        status.name[b->len] = '\0';
+    } else if (b->type == OTC_CTRL_TALK_OFF && b->len >= 1) {
+        status.talk_off_keys = b->data[0] & 0x0f;
+        status.talk_off_count++;
+    } else if (b->type == OTC_CTRL_TALKERS && b->len == 4) {
+        memcpy(status.talkers, b->data, 4);
+    }
     if (b->type == OTC_CTRL_LEVELS && b->len == 4) {
         for (int i = 0; i < 4; i++) {
             status.base_levels[i] = b->data[i] > 15 ? 15 : b->data[i];
@@ -522,6 +569,12 @@ static void handle(const radio_cmd_t *cmd)
         status.battery_pct = (uint8_t)cmd->a;
         status.charging = cmd->b != 0;
         break;
+    case CMD_SAY:
+        v.say_type = cmd->type;
+        v.say_len = cmd->len;
+        memcpy(v.say, cmd->data, sizeof v.say);
+        v.say_pending = true;
+        break;
     case CMD_LEVELS:
         for (int i = 0; i < 4; i++) {
             status.levels[i] = (uint8_t)((cmd->a >> (4 * i)) & 0x0f);
@@ -537,6 +590,11 @@ static void handle(const radio_cmd_t *cmd)
         status.battery_pct = keep.battery_pct;
         status.charging = keep.charging;
         memcpy(status.levels, keep.levels, sizeof status.levels);
+        /* Counters the UI task compares: a reset would look like a new message. */
+        status.base_levels_count = keep.base_levels_count;
+        memcpy(status.base_levels, keep.base_levels, sizeof status.base_levels);
+        status.talk_off_count = keep.talk_off_count;
+        status.talk_off_keys = keep.talk_off_keys;
         levels_pending = true;
         backend = (radio_backend_t)cmd->a;
         if (lr_ok) {
@@ -596,6 +654,7 @@ static void radio_task(void *arg)
             otc_cell_next(&v.cell, &op);
             run_op(&op, &res);
             otc_cell_done(&v.cell, &res);
+            base_extras();
             if (++ops % 16u == 0) {
                 publish();
             }
@@ -605,6 +664,9 @@ static void radio_task(void *arg)
         otc_pack_link_next(&plink, otc_esp_ftimer_now(), &op);
         run_op(&op, &res);
         otc_pack_link_done(&plink, &res);
+        if (backend == RADIO_BACKEND_VIRTUAL) {
+            base_extras();
+        }
         if (++ops % 16u == 0 || plink.state != status.state) {
             publish();
         }
@@ -771,6 +833,33 @@ static int cmd_radio(int argc, char **argv)
         radio_set_talk((uint8_t)mask);
         return 0;
     }
+    if (strcmp(argv[1], "say") == 0 && argc >= 3) {
+        radio_cmd_t cmd = {.kind = CMD_SAY};
+        if (strcmp(argv[2], "name") == 0) {
+            const char *name = argc > 3 ? argv[3] : "";
+            cmd.type = OTC_CTRL_NAME;
+            cmd.len = (uint8_t)(strlen(name) > OTC_NAME_MAX_BYTES ? OTC_NAME_MAX_BYTES : strlen(name));
+            memcpy(cmd.data, name, cmd.len);
+        } else if (strcmp(argv[2], "off") == 0) {
+            cmd.type = OTC_CTRL_TALK_OFF;
+            cmd.len = 1;
+            cmd.data[0] = (uint8_t)(argc > 3 ? strtol(argv[3], NULL, 16) : 0x0f);
+        } else if (strcmp(argv[2], "levels") == 0 && argc == 7) {
+            cmd.type = OTC_CTRL_LEVELS;
+            cmd.len = 4;
+            for (int i = 0; i < 4; i++) {
+                cmd.data[i] = (uint8_t)atoi(argv[3 + i]);
+            }
+        } else {
+            printf("radio say name <text> | off [keys 0..F] | levels <l1> <l2> <l3> <l4>\n");
+            return 1;
+        }
+        if (backend != RADIO_BACKEND_VIRTUAL && backend != RADIO_BACKEND_BASE) {
+            printf("only the virtual base (radio sim) or the test base (radio base) can send that\n");
+            return 1;
+        }
+        return cmd_queue != NULL && xQueueSend(cmd_queue, &cmd, pdMS_TO_TICKS(500)) == pdTRUE ? 0 : 1;
+    }
     if (strcmp(argv[1], "watch") == 0) {
         int seconds = argc > 2 ? atoi(argv[2]) : 10;
         for (int i = 0; i < seconds && i < 3600; i++) {
@@ -784,7 +873,8 @@ static int cmd_radio(int argc, char **argv)
            "radio sim [ppm] [loss]  use a virtual base on this chip instead of the LR2021 (test aid)\n"
            "radio real              back to the LR2021\n"
            "radio base              act as a base for other packs, on the LR2021 (test aid until the base exists)\n"
-           "radio talk <0..F>       hold talk keys open (bit n = key n+1) until the keys are wired in\n");
+           "radio talk <0..F>       hold talk keys open (bit n = key n+1), as the keys would\n"
+           "radio say ...           make the virtual or test base send a name, talk off or levels (test aid)\n");
     return 1;
 }
 

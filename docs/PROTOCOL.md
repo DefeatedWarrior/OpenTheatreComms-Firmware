@@ -168,8 +168,21 @@ from zero when a pack joins. See `ctrl.h`.
 | 0x11 | Listen levels | both |
 | 0x12 | Name | to pack |
 | 0x13 | Configuration | to pack |
+| 0x14 | Talk off | to pack |
+| 0x15 | Talkers | to pack |
 
-Payload formats for 0x02, 0x10, 0x12 and 0x13 are defined in milestone 4.
+Payload formats for 0x02, 0x10 and 0x13 are defined in milestone 4.
+
+**Name (0x12)**, 1 to 12 bytes of printable ASCII, no terminator: the pack's name for this show ("DSM",
+"FLY L"). The pack shows it in place of its number (the first 10 characters fit the status bar). An empty payload
+clears it.
+
+**Talk off (0x14)**, 1 byte: talk keys to close (bit n = key n+1; 0x0F = all). The base's "all talk off". The pack
+closes them, latched or held (a held key stays closed until it is pressed again), buzzes once and says so.
+
+**Talkers (0x15)**, 4 bytes: the pack ID talking on each key's channel, key 1 first, 0 for nobody or someone who is
+not a pack (the base's own keys, the server). Sent when it changes; with several talkers on one channel, the one
+who started first. The pack shows it beside the activity light ("P7 on CH 2").
 
 **Listen levels (0x11)**, 4 bytes: the listen level of talk keys 1 to 4, 0 (off) to 15 (full), one byte each. A pack
 sends it whenever a dial changes a level and again after every join; the base answers with its own when it changes

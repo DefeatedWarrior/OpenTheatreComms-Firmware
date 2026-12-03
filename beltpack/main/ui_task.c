@@ -8,10 +8,12 @@
  */
 #include "ui_task.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "driver/gpio.h"
 #include "driver/pulse_cnt.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -69,6 +71,13 @@ static pack_setting_t stored(otc_ui_setting_t which)
         return PS_HEADSET;
     case OTC_UI_SET_BOOST:
         return pack_headset_is_jack() ? PS_BOOST_JACK : PS_BOOST_XLR;
+    case OTC_UI_SET_DIM:
+        return PS_DIM;
+    case OTC_UI_SET_MODE1:
+    case OTC_UI_SET_MODE2:
+    case OTC_UI_SET_MODE3:
+    case OTC_UI_SET_MODE4:
+        return (pack_setting_t)(PS_MODE1 + (which - OTC_UI_SET_MODE1));
     case OTC_UI_SET_BRIGHT:
     default:
         return PS_BRIGHT;
@@ -256,9 +265,10 @@ static void ui_task(void *arg)
     otc_ui_settings_t set;
     ui_settings_from_store(&set);
     uint32_t now = (uint32_t)(esp_log_timestamp());
-    otc_ui_init(&ui, &set, OTC_KEY_AUTO, now);
+    otc_ui_init(&ui, &set, esp_app_get_description()->version, now);
 
-    otc_ui_status_t st = {.battery_pct = -1};
+    otc_ui_status_t st = {.battery_pct = -1, .hours_left = -1};
+    uint32_t talk_off_seen = 0;
     uint8_t sent_talk = 0, sent_call = 0, sent_levels[4] = {0};
     bool sent_reply = false, keys_dirty = true, levels_dirty = true, motor = false;
     int8_t sent_pct = -2;
@@ -284,6 +294,12 @@ static void ui_task(void *arg)
         radio_status_t rs;
         radio_get_status(&rs);
         radio_into_status(&rs, &st);
+        memcpy(st.talker, rs.talkers, sizeof st.talker);
+        snprintf(st.name, sizeof st.name, "%.*s", OTC_UI_NAME_MAX, rs.name);
+        if (rs.talk_off_count != talk_off_seen) {
+            talk_off_seen = rs.talk_off_count;
+            otc_ui_talk_off(&ui, rs.talk_off_keys);
+        }
         /* Levels set by the base (web UI) become ours, stored like a dial change. */
         if (rs.base_levels_count != base_levels_seen) {
             base_levels_seen = rs.base_levels_count;
@@ -302,6 +318,10 @@ static void ui_task(void *arg)
             if (otc_max17048_read(&gauge, &r) == OTC_OK) {
                 int pct = r.soc_tenths / 10;
                 st.battery_pct = (int8_t)(pct > 100 ? 100 : pct);
+                /* Time left at the present drain; under 0.5 %/h is too slow to judge. */
+                int drain = -r.rate_tenths_per_h;
+                int hours = drain >= 5 ? r.soc_tenths / drain : -1;
+                st.hours_left = (int16_t)(hours > 99 ? 99 : hours);
             }
         }
 
@@ -359,10 +379,10 @@ static void ui_task(void *arg)
         show_lights(&out);
 
         if (oled_ok) {
-            int32_t bright = ui.set.value[OTC_UI_SET_BRIGHT];
+            int32_t bright = out.dim ? 0 : ui.set.value[OTC_UI_SET_BRIGHT];
             if (bright != contrast_for) {
                 contrast_for = bright;
-                otc_sh1106_set_contrast(&oled, (uint8_t)(bright * 32 - 1));
+                otc_sh1106_set_contrast(&oled, (uint8_t)(bright == 0 ? 0 : bright * 32 - 1)); /* 0: dimmed */
             }
             otc_ui_draw(&ui, &fb);
             if (now - last_screen >= SCREEN_MIN_MS && memcmp(&fb, &shown, sizeof fb) != 0) {

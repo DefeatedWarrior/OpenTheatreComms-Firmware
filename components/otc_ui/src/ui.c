@@ -79,10 +79,12 @@ void otc_ui_set_value(otc_ui_t *ui, otc_ui_setting_t which, int32_t value)
     }
 }
 
-void otc_ui_talk_off(otc_ui_t *ui)
+void otc_ui_talk_off(otc_ui_t *ui, uint8_t keys)
 {
     for (int k = 0; k < OTC_UI_KEYS; k++) {
-        otc_key_force_off(&ui->keys[k]);
+        if (keys & (1u << k)) {
+            otc_key_force_off(&ui->keys[k]);
+        }
     }
     ui->motor_start = ui->now_ms;
     ui->motor_until = ui->now_ms + OTC_UI_TALK_OFF_BUZZ_MS;

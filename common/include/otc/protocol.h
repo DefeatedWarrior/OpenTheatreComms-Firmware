@@ -77,7 +77,11 @@ typedef enum {
     OTC_CTRL_LEVELS = 0x11,
     OTC_CTRL_NAME = 0x12,
     OTC_CTRL_CONFIG = 0x13,
+    OTC_CTRL_TALK_OFF = 0x14, /* to pack: close these talk keys */
+    OTC_CTRL_TALKERS = 0x15,  /* to pack: who is talking on each key's channel */
 } otc_ctrl_type_t;
+
+#define OTC_NAME_MAX_BYTES 12 /* a pack's name in a NAME message */
 
 /* A control block: on the wire it is [length][type][payload], where length counts type + payload. */
 typedef struct {

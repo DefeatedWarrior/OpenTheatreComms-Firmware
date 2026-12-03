@@ -51,6 +51,10 @@ typedef struct {
     uint32_t downlinks_heard;
     uint8_t base_levels[4];     /* listen levels the base last set */
     uint32_t base_levels_count; /* how many times it has set them */
+    char name[OTC_NAME_MAX_BYTES + 1]; /* this pack's name from the base, "" for none */
+    uint8_t talk_off_keys;      /* keys the base last switched off */
+    uint32_t talk_off_count;    /* how many times it has */
+    uint8_t talkers[4];         /* pack talking on each key's channel, 0 none */
     otc_pack_link_stats_t link;
     /* timing: how late the task was for the moment it had to act, microseconds */
     int32_t late_max_us;

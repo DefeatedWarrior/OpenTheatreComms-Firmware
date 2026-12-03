@@ -50,6 +50,10 @@ const (
 	CtrlLevels     = 0x11
 	CtrlName       = 0x12
 	CtrlConfig     = 0x13
+	CtrlTalkOff    = 0x14
+	CtrlTalkers    = 0x15
+
+	NameMaxBytes = 12 // a pack's name in a CtrlName message
 )
 
 // Flag bits in the low nibble of byte 0.

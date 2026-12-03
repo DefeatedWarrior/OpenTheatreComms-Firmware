@@ -35,6 +35,11 @@ static const otc_setting_def_t DEFS[PS_COUNT] = {
     [PS_LEVEL3] = {"lvl3", 0, 15, 10, NULL, 0, "listen level of talk key 3 (right dial)"},
     [PS_LEVEL4] = {"lvl4", 0, 15, 10, NULL, 0, "listen level of talk key 4 (right dial)"},
     [PS_BRIGHT] = {"bright", 1, 8, 6, NULL, 0, "screen and key light brightness"},
+    [PS_DIM] = {"dim", 0, 12, 3, NULL, 0, "dim the screen after this many 10 s untouched, 0 = never"},
+    [PS_MODE1] = {"mode1", 0, 3, 2, NULL, 0, "talk key 1: 0 latch, 1 momentary, 2 auto, 3 off"},
+    [PS_MODE2] = {"mode2", 0, 3, 2, NULL, 0, "talk key 2: 0 latch, 1 momentary, 2 auto, 3 off"},
+    [PS_MODE3] = {"mode3", 0, 3, 2, NULL, 0, "talk key 3: 0 latch, 1 momentary, 2 auto, 3 off"},
+    [PS_MODE4] = {"mode4", 0, 3, 2, NULL, 0, "talk key 4: 0 latch, 1 momentary, 2 auto, 3 off"},
 };
 
 static int32_t values[PS_COUNT];
@@ -107,6 +112,11 @@ int pack_setting_audio_id(pack_setting_t which)
         [PS_LEVEL3] = -1,
         [PS_LEVEL4] = -1,
         [PS_BRIGHT] = -1,
+        [PS_DIM] = -1,
+        [PS_MODE1] = -1,
+        [PS_MODE2] = -1,
+        [PS_MODE3] = -1,
+        [PS_MODE4] = -1,
     };
     return ids[which];
 }
