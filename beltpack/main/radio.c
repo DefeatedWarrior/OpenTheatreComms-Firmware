@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "audio.h"
+#include "device.h"
 #include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_log.h"
@@ -46,10 +47,6 @@
 /* After this many failed commands in a row, start the radio again from reset. */
 #define RESTART_AFTER_ERRORS 20
 
-/* Until pairing exists, every pack and base uses this development network. Not a secret. */
-#define DEV_NET_ID 0x0001
-static const uint8_t DEV_KEY[OTC_KEY_BYTES] = {'O', 'T', 'C', ' ', 'd', 'e', 'v', ' ',
-                                               'n', 'e', 't', 'w', 'o', 'r', 'k', '1'};
 
 static StackType_t task_stack[RADIO_STACK_BYTES / sizeof(StackType_t)];
 static StaticTask_t task_tcb;
@@ -341,9 +338,8 @@ static void base_extras(void)
 static void cell_start(uint32_t start_us)
 {
     otc_cell_config_t cfg = otc_cell_default_config();
-    cfg.net_id = DEV_NET_ID;
+    device_net(&cfg.net_id, cfg.key); /* the test base serves the pack's own network */
     cfg.cell_id = 1;
-    memcpy(cfg.key, DEV_KEY, sizeof cfg.key);
     const otc_cell_hooks_t hooks = {.on_uplink = v_on_uplink,
                                     .on_uplink_lost = v_on_uplink_lost,
                                     .fill_downlink = v_fill_downlink,
@@ -459,8 +455,7 @@ static uint32_t hook_random(void *ctx)
 static void link_start(void)
 {
     otc_pack_link_config_t cfg = otc_pack_link_default_config();
-    cfg.net_id = DEV_NET_ID;
-    memcpy(cfg.key, DEV_KEY, sizeof cfg.key);
+    device_net(&cfg.net_id, cfg.key);
     esp_efuse_mac_get_default(cfg.uid);
     const otc_pack_link_hooks_t hooks = {.fill_uplink = hook_fill_uplink,
                                          .on_downlink = hook_on_downlink,
@@ -825,8 +820,10 @@ static int cmd_radio(int argc, char **argv)
         return send_cmd(CMD_BACKEND, RADIO_BACKEND_LR2021, 0, 0) ? 0 : 1;
     }
     if (strcmp(argv[1], "base") == 0) {
-        printf("this pack is now a test base on the LR2021 (network %u, cell 1): 'radio real' to go back\n",
-               DEV_NET_ID);
+        uint16_t id;
+        uint8_t key[OTC_KEY_BYTES];
+        device_net(&id, key);
+        printf("this pack is now a test base on the LR2021 (network %u, cell 1): 'radio real' to go back\n", id);
         return send_cmd(CMD_BACKEND, RADIO_BACKEND_BASE, 0, 0) ? 0 : 1;
     }
     if (strcmp(argv[1], "talk") == 0 && argc == 3) {

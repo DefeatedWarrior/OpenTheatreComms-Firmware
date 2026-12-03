@@ -1,0 +1,51 @@
+/*
+ * What makes this pack itself, kept in NVS (namespace "device"), and the restarts that change
+ * what it does:
+ *
+ *   Pairing      the network ID and 16-byte network key of the base it belongs to. A pack
+ *                never paired uses the development network (not a secret), so the bench
+ *                set-up keeps working.
+ *   Name         a name of its own (up to 12 characters), shown until the base sends one.
+ *   Setup mode   a restart into the Wi-Fi set-up mode (setup_mode.c) instead of the show.
+ *   Factory reset  everything in NVS erased (settings, pairing, name), then a restart.
+ */
+#ifndef DEVICE_H
+#define DEVICE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "otc/protocol.h"
+
+#define DEVICE_NAME_MAX OTC_NAME_MAX_BYTES
+
+/* Load from NVS (after pack_settings_init, which starts NVS). */
+void device_init(void);
+
+/* The network to use; false if not paired (the development network is given). */
+bool device_net(uint16_t *net_id, uint8_t key[OTC_KEY_BYTES]);
+/* Store a pairing; takes effect at the next restart. False if it could not be stored. */
+bool device_set_net(uint16_t net_id, const uint8_t key[OTC_KEY_BYTES]);
+bool device_clear_net(void);
+
+/* The pack's own name, "" if none. */
+const char *device_name(void);
+/* Printable ASCII only, at most DEVICE_NAME_MAX characters. False if refused or not stored. */
+bool device_set_name(const char *name);
+
+/* True once, at start-up, when the last restart asked for setup mode. */
+bool device_setup_requested(void);
+/* Restart into setup mode, or into the show. Do not return. */
+void device_restart_into_setup(void);
+void device_restart(void);
+/* Erase NVS and restart. Does not return. */
+void device_factory_reset(void);
+
+/* 32 hex digits to a key; false if not that. */
+bool device_parse_key(const char *s, uint8_t key[OTC_KEY_BYTES]);
+
+/* Console: pair, name, setup, factory_reset. */
+void device_register(void);
+
+#endif /* DEVICE_H */
