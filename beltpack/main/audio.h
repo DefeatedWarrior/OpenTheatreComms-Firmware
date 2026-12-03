@@ -59,6 +59,7 @@ typedef struct {
     uint32_t mic_full;        /* samples at or near full scale (clipping) */
     uint32_t mic_jumps;       /* sample-to-sample steps too big for real sound (corrupt samples) */
     uint32_t mic_limited;     /* samples the limiter turned down by more than 1 dB */
+    uint32_t over_budget;     /* frames whose processing took longer than 20 ms */
     uint32_t stack_free;      /* least free stack the audio task has had, bytes */
     uint32_t bytes_per_frame; /* size of the last encoded frame */
     uint32_t from_radio;      /* downlink frames handed over by the radio task */

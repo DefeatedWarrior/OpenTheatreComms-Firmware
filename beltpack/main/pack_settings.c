@@ -21,12 +21,14 @@ static const otc_setting_def_t DEFS[PS_COUNT] = {
     [PS_VOLUME] = {"vol", -57, 6, -10, NULL, 0, "earpiece volume, dB"},
     [PS_SIDETONE] = {"side", 0, 8, 4, NULL, 0, "sidetone: 0 = off, 1..8 = -15..+6 dB"},
     [PS_BITRATE] = {"rate", 6000, 25600, 24000, NULL, 0, "Opus bit rate, b/s (below 24000 narrows the band)"},
-    /* Complexity 1, variable rate, audio to 6 kHz: what fits the ESP32-S3's time budget with
-     * the loss-recovery copy included (docs/ARCHITECTURE.md, "Codec settings"). */
-    [PS_COMPLEXITY] = {"cx", 0, 10, 1, NULL, 0, "Opus complexity (2 and up do not fit in time)"},
+    /* Complexity 2, variable rate, audio to 8 kHz, with the loss-recovery copy: Opus only
+     * sends that copy in wideband from complexity 2. Real speech on the first beltpack: 56 %
+     * of the frame on average, a rare frame just over (absorbed by the I2S buffers; counted
+     * in `stats`). Will heard it clearly better than 6 kHz (docs/DECISIONS.md). */
+    [PS_COMPLEXITY] = {"cx", 0, 10, 2, NULL, 0, "Opus complexity (3 and up do not fit in time)"},
     [PS_FEC] = {"fec", 0, 1, 1, NULL, 0, "loss recovery copy in each packet"},
     [PS_VBR] = {"vbr", 0, 1, 1, NULL, 0, "variable bit rate, never over the slot"},
-    [PS_BAND] = {"band", 4000, 8000, 6000, BANDS, 3, "highest audio frequency sent, Hz"},
+    [PS_BAND] = {"band", 4000, 8000, 8000, BANDS, 3, "highest audio frequency sent, Hz"},
     [PS_DEPTH] = {"depth", 1, 4, 2, NULL, 0, "playout buffer, frames (2 can rebuild a lost one)"},
 };
 

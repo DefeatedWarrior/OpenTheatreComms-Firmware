@@ -91,9 +91,9 @@ static void print_stats(const audio_stats_t *s)
     }
     double enc = (double)s->encode_us_total / s->frames, dec = (double)s->decode_us_total / s->frames;
     printf("%lu frames | encode %.0f us avg, %lu max | decode %.0f us avg, %lu max | CPU %.1f %% avg, "
-           "%.1f %% worst\n",
+           "%.1f %% worst | %lu over 20 ms\n",
            (unsigned long)s->frames, enc, (unsigned long)s->encode_us_max, dec, (unsigned long)s->decode_us_max,
-           (enc + dec) / 200.0, (s->encode_us_max + s->decode_us_max) / 200.0);
+           (enc + dec) / 200.0, (s->encode_us_max + s->decode_us_max) / 200.0, (unsigned long)s->over_budget);
     printf("mic %.1f dBFS rms, %.1f dBFS peak, %lu samples at full scale, %lu jumps, %lu limited | %lu bytes a frame | "
            "lost %lu, recovered %lu, concealed %lu\n",
            dbfs((double)s->mic_square_sum / ((double)s->frames * 320.0)),

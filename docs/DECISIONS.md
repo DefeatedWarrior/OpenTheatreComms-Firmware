@@ -287,6 +287,13 @@ addresses, and the netlist confirms them.
   as well (20 ms frames to 3 µs, no I2S errors, radio loop clean), so it stays. The bring-up app keeps the old
   clocking (`otc_nau88c22_configure` alone is still slave mode).
 
+- **2026-12-03. Pack audio to 8 kHz at Opus complexity 2** (was 6 kHz at complexity 1; Will's choice after an A/B
+  listen: "8khz sound sounds so much better"). Opus only sends the loss-recovery copy in wideband from complexity 2.
+  Real speech on the first beltpack: 56 % of the frame on average, worst frame 93 to 104 %, against 35 % and 60 % before.
+  The odd long frame is absorbed by the 40 ms I2S buffers (no I2S errors, frames 20.0 ms apart), but there is little
+  room left on the audio core for other work: `stats` now counts frames over 20 ms to show any squeeze. If the UI or
+  anything else on that core pushes it over, the fallbacks are 8 kHz without recovery at complexity 1, or 6 kHz.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

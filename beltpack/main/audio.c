@@ -326,6 +326,9 @@ static void audio_task(void *arg)
             tx[2 * i + 1] = out[i];
         }
         size_t written = 0;
+        /* Longer than a frame: the I2S buffers absorb the odd one, but many in a row would
+         * run them dry. */
+        frame.over_budget = esp_timer_get_time() - start > 20000;
         if (i2s_channel_write(i2s_tx, tx, sizeof tx, &written, 100) != ESP_OK) {
             frame.i2s_errors++;
         }
@@ -356,6 +359,7 @@ static void audio_task(void *arg)
         stats.mic_full += frame.mic_full;
         stats.mic_jumps += frame.mic_jumps;
         stats.mic_limited += frame.mic_limited;
+        stats.over_budget += frame.over_budget;
         stats.stack_free = stack_free;
         if (frame.bytes_per_frame) {
             stats.bytes_per_frame = frame.bytes_per_frame;

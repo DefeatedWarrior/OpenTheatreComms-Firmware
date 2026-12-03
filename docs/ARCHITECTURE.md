@@ -57,8 +57,8 @@ downlink. On the beltpack those hooks copy to and from the audio task's queues (
 ## Audio path
 
 16 kHz mono, 20 ms frames, Opus at 24 kb/s, never more than 64 bytes a frame (the radio slot), with a low-rate copy of
-the previous frame in each packet for loss recovery. The packs send audio up to 6 kHz; the server's mixes carry up to
-8 kHz. See "Codec settings" below for why.
+the previous frame in each packet for loss recovery. Packs and server both carry audio up to 8 kHz; the packs encode at
+complexity 2, the least at which Opus sends the recovery copy in wideband. See "Codec settings" below.
 
 ```
 Talker's pack                     Base / server                     Listener's pack
@@ -130,7 +130,13 @@ What this showed:
 - **Stack:** Opus went 24.3 to 25.2 kB deep. The audio task's 48 kB can come down to about 36 kB once the full loop is
   measured on a real beltpack.
 
-So the pack sends audio up to 6 kHz with loss recovery (`set band 8000` and `set fec 0` give 8 kHz without it; both are
+**Measured again on the first beltpack (December 2026), with real speech:** complexity 2, 8 kHz audio, loss recovery
+took 10 ms to encode on average, 19.5 ms at worst: 56 % of the frame on average, and the worst frame just over 100 %.
+The synthetic benchmark (above) overstated it. The I2S buffers hold 40 ms each way, so an odd long frame only uses up
+slack: frame spacing stayed at 20.0 ms with no I2S errors. `stats` counts frames over 20 ms. Will heard 8 kHz as clearly
+better, so it is now the default (`cx` 2, `band` 8000). Building Opus at -O3 instead of -O2 gained nothing.
+
+Before that, the pack sent audio up to 6 kHz with loss recovery (`set band 8000` and `set fec 0` give 8 kHz without it; both are
 adjustable). The downlink is encoded by the server on a PC, which can afford complexity 5 or more with 8 kHz audio and
 loss recovery. **Base station mixing alone** encodes one stream per listener: at roughly the per-stream cost above, the
 ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
