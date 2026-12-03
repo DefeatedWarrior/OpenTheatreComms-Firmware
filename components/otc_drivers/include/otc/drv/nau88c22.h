@@ -48,6 +48,15 @@ int otc_nau88c22_init(otc_nau88c22_t *dev, const otc_i2c_t *bus);
  * muted and powered down. */
 int otc_nau88c22_configure(otc_nau88c22_t *dev);
 
+/* Make the chip the clock master: its PLL turns `mclk_hz` on the MCLK pin into exactly
+ * 256 x `sample_rate` for its converters, and it drives BCLK (32 x the sample rate, for
+ * 16-bit stereo) and FS itself; the processor's I2S must then be a slave. Call after
+ * otc_nau88c22_configure, with MCLK running. A processor that can only make the audio clock
+ * by a fractional division (the ESP32-S3) feeds its converters a jittery clock, which sounds
+ * grainy; a whole-number division into this PLL does not. Returns OTC_ERR_ARG if no PLL
+ * setting reaches that rate from `mclk_hz`. */
+int otc_nau88c22_clock_master(otc_nau88c22_t *dev, uint32_t mclk_hz, uint32_t sample_rate);
+
 /* Power the mic input and the outputs for one headset and power the other's down. Leaves
  * the outputs muted: set a volume to hear anything. */
 int otc_nau88c22_select_headset(otc_nau88c22_t *dev, otc_headset_t headset);

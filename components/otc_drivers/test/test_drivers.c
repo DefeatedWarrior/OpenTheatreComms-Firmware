@@ -378,6 +378,24 @@ static void test_nau88c22(void)
     CHECK_EQ(c->wide[49], 0x042); /* left DAC also into the right mixer */
     CHECK_EQ(c->wide[50], 0x001);
     CHECK_EQ(c->wide[51], 0x000);
+
+    /* Clock master from a clean 10 MHz: PLL at 98.304 MHz (R = 9.8304), / 4 / 6 = 4.096 MHz
+     * = 256 x 16 kHz, BCLK / 8 = 512 kHz. */
+    CHECK_EQ(otc_nau88c22_clock_master(&dev, 10000000u, 16000u), OTC_OK);
+    CHECK_EQ(c->wide[36], 0x009);
+    uint32_t k = ((uint32_t)c->wide[37] << 18) | ((uint32_t)c->wide[38] << 9) | c->wide[39];
+    CHECK_EQ(k, 13931800u); /* 0.8304 x 2^24 = 13931800.2 */
+    CHECK_EQ(c->wide[1] & 0x020, 0x020); /* PLL on */
+    CHECK_EQ(c->wide[1] & 0x01F, 0x00D); /* nothing else in R1 touched */
+    CHECK_EQ(c->wide[6], 0x1AD);         /* PLL, divide by 6, BCLK / 8, master */
+    /* The datasheet's own example: 12 MHz to 12.288 MHz (48 kHz): R = 8.192, K = 0x3126E9. */
+    CHECK_EQ(otc_nau88c22_clock_master(&dev, 12000000u, 48000u), OTC_OK);
+    CHECK_EQ(c->wide[36], 0x008);
+    k = ((uint32_t)c->wide[37] << 18) | ((uint32_t)c->wide[38] << 9) | c->wide[39];
+    CHECK_EQ(k, 0x3126E9u);
+    /* Out of the PLL's reach. */
+    CHECK_EQ(otc_nau88c22_clock_master(&dev, 1000000u, 16000u), OTC_ERR_ARG);
+    CHECK_EQ(otc_nau88c22_configure(&dev), OTC_OK); /* back to slave for the rest */
     CHECK_EQ(c->wide[43], 0x010); /* right speaker output inverted: bridged drive */
     CHECK_EQ(c->wide[54] & 0x40, 0x40); /* outputs start muted */
     CHECK_EQ(c->wide[2], 0x000);  /* and powered down */

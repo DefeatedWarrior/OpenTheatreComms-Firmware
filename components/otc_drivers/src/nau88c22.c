@@ -15,6 +15,10 @@ enum {
     R_ADC_CONTROL = 14,
     R_LEFT_ADC_VOLUME = 15,
     R_RIGHT_ADC_VOLUME = 16,
+    R_PLL_N = 36,
+    R_PLL_K1 = 37,
+    R_PLL_K2 = 38,
+    R_PLL_K3 = 39,
     R_RIGHT_SPEAKER_SUBMIX = 43,
     R_INPUT_CONTROL = 44,
     R_LEFT_PGA_GAIN = 45,
@@ -37,6 +41,7 @@ enum {
 #define P1_IOBUFEN 0x004u
 #define P1_ABIASEN 0x008u
 #define P1_MICBIASEN 0x010u
+#define P1_PLLEN 0x020u
 /* R2 power management 2 */
 #define P2_LADCEN 0x001u
 #define P2_RADCEN 0x002u
@@ -180,7 +185,55 @@ int otc_nau88c22_configure(otc_nau88c22_t *dev)
         {R_POWER2, 0x000},
         {R_POWER3, P3_LDACEN | P3_LMIXEN | P3_RMIXEN},
     };
-    return write_all(dev, setup, sizeof setup / sizeof setup[0]);
+    int err = write_all(dev, setup, sizeof setup / sizeof setup[0]);
+    /* MCLK direct: the PLL (otc_nau88c22_clock_master) off. */
+    return err == OTC_OK ? update(dev, R_POWER1, P1_PLLEN, 0) : err;
+}
+
+int otc_nau88c22_clock_master(otc_nau88c22_t *dev, uint32_t mclk_hz, uint32_t sample_rate)
+{
+    /* Master clock prescaler: divide-by values and their R6[7:5] codes (1.5 is left out). */
+    static const uint8_t DIVS[] = {1, 2, 3, 4, 6, 8, 12};
+    static const uint8_t CODES[] = {0, 2, 3, 4, 5, 6, 7};
+    const uint64_t imclk = 256u * (uint64_t)sample_rate;
+    for (unsigned p = 0; p < sizeof DIVS; p++) {
+        /* The PLL output is divided by 4, then by the prescaler, to give the 256 fs clock;
+         * it works best between 90 and 100 MHz. */
+        uint64_t f2 = 4u * DIVS[p] * imclk;
+        if (f2 < 90000000u || f2 > 100000000u) {
+            continue;
+        }
+        for (uint32_t d = 1; d <= 2; d++) {
+            uint64_t f1 = mclk_hz / d;
+            uint64_t n = f1 ? f2 / f1 : 0;
+            if (mclk_hz % d != 0u || n < 6u || n > 12u) {
+                continue;
+            }
+            /* R = f2 / f1 = N + K / 2^24, K rounded. */
+            uint32_t k = (uint32_t)((((f2 % f1) << 24) + f1 / 2u) / f1);
+            const reg_value_t pll[] = {
+                {R_PLL_N, (uint16_t)((d == 2u ? 0x010u : 0u) | n)},
+                {R_PLL_K1, (uint16_t)((k >> 18) & 0x3Fu)},
+                {R_PLL_K2, (uint16_t)((k >> 9) & 0x1FFu)},
+                {R_PLL_K3, (uint16_t)(k & 0x1FFu)},
+            };
+            /* The PLL must be off while it is programmed. */
+            int err = update(dev, R_POWER1, P1_PLLEN, 0);
+            if (err == OTC_OK) {
+                err = write_all(dev, pll, sizeof pll / sizeof pll[0]);
+            }
+            if (err == OTC_OK) {
+                err = update(dev, R_POWER1, P1_PLLEN, P1_PLLEN);
+            }
+            /* PLL as the master clock, the prescaler, BCLK = 256 fs / 8, FS and BCLK out. */
+            if (err == OTC_OK) {
+                err = otc_nau88c22_write_reg(dev, R_CLOCK1,
+                                             (uint16_t)(0x100u | ((unsigned)CODES[p] << 5) | (3u << 2) | 1u));
+            }
+            return err;
+        }
+    }
+    return OTC_ERR_ARG;
 }
 
 int otc_nau88c22_select_headset(otc_nau88c22_t *dev, otc_headset_t headset)
