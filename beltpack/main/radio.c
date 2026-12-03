@@ -786,6 +786,8 @@ static void print_status(void)
     printf("  beacons %lu (missed %lu) | uplinks %lu (skipped %lu) | downlinks %lu (lost %lu)\n",
            (unsigned long)l->beacons, (unsigned long)l->beacons_missed, (unsigned long)l->uplinks,
            (unsigned long)l->uplinks_skipped, (unsigned long)l->downlinks, (unsigned long)l->downlinks_lost);
+    printf("  failed tags %lu (not our network, forged or damaged) | stale beacons %lu (replayed, or a base restart)\n",
+           (unsigned long)l->bad_tags, (unsigned long)l->stale_beacons);
     printf("  joins sent %lu, accepted %lu | scans %lu | slot lost %lu | control messages %lu (last type 0x%02X)\n",
            (unsigned long)l->joins_sent, (unsigned long)l->joins_accepted, (unsigned long)l->scans,
            (unsigned long)l->slot_losses, (unsigned long)s.ctrl_received, s.ctrl_last_type);

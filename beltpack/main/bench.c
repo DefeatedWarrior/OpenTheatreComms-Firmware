@@ -13,6 +13,9 @@
  *
  * The task's stack is filled with a known pattern when it is created, so the figure printed
  * at the end is the deepest Opus went during the run.
+ *
+ * A development tool: its stack and codec states (83 kB of internal RAM) come from the heap
+ * for the run only, so the pack does not carry them for good (setup mode's Wi-Fi needs them).
  */
 #include "bench.h"
 
@@ -21,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -32,13 +36,36 @@
 #define BENCH_PRIORITY 21             /* above the audio task */
 #define BENCH_CORE 1                  /* the audio core */
 
-static StackType_t stack[BENCH_STACK_BYTES / sizeof(StackType_t)];
+static StackType_t *stack;
 static StaticTask_t tcb;
 static StaticSemaphore_t done_storage;
 static SemaphoreHandle_t done;
 /* Its own codec states, in internal RAM like the audio task's. */
-static uint8_t enc_mem[OTC_ENCODER_BYTES] __attribute__((aligned(8)));
-static uint8_t dec_mem[OTC_DECODER_BYTES] __attribute__((aligned(8)));
+static uint8_t *enc_mem, *dec_mem;
+
+/* Stack and codec states for a run, from internal RAM. False if there is not enough. */
+static bool take_memory(void)
+{
+    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    stack = stack ? stack : heap_caps_malloc(BENCH_STACK_BYTES, caps);
+    enc_mem = enc_mem ? enc_mem : heap_caps_aligned_alloc(8, OTC_ENCODER_BYTES, caps);
+    dec_mem = dec_mem ? dec_mem : heap_caps_aligned_alloc(8, OTC_DECODER_BYTES, caps);
+    if (stack && enc_mem && dec_mem) {
+        return true;
+    }
+    printf("not enough internal RAM for the Opus test (%u bytes free)\n",
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    return false;
+}
+
+static void give_memory(void)
+{
+    heap_caps_free(stack);
+    heap_caps_free(enc_mem);
+    heap_caps_free(dec_mem);
+    stack = NULL;
+    enc_mem = dec_mem = NULL;
+}
 
 static struct {
     int complexity; /* -1: a set of them */
@@ -139,7 +166,7 @@ static void run(int complexity, bool noise, int frames, const bench_mode_t *mode
         cfg.audio_hz = mode->audio_hz;
         cfg.max_bytes = OTC_CODEC_MAX_BYTES;
     }
-    if (otc_encoder_init(enc_mem, sizeof enc_mem, &cfg) != 0 || otc_decoder_init(dec_mem, sizeof dec_mem) != 0) {
+    if (otc_encoder_init(enc_mem, OTC_ENCODER_BYTES, &cfg) != 0 || otc_decoder_init(dec_mem, OTC_DECODER_BYTES) != 0) {
         printf("  codec set-up failed\n");
         return;
     }
@@ -233,8 +260,8 @@ static void bench_load_task(void *arg)
 {
     (void)arg;
     otc_codec_config_t cfg = OTC_CODEC_CONFIG_DEFAULT;
-    otc_encoder_init(enc_mem, sizeof enc_mem, &cfg);
-    otc_decoder_init(dec_mem, sizeof dec_mem);
+    otc_encoder_init(enc_mem, OTC_ENCODER_BYTES, &cfg);
+    otc_decoder_init(dec_mem, OTC_DECODER_BYTES);
     static int16_t pcm[N], out[N];
     static uint8_t pkt[OTC_CODEC_MAX_BYTES];
     for (int f = 0; load_on; f++) {
@@ -257,9 +284,15 @@ bool bench_load(bool on)
         done = xSemaphoreCreateBinaryStatic(&done_storage);
     }
     if (on && load_task == NULL) {
+        if (!take_memory()) {
+            return false;
+        }
         load_on = true;
         load_task = xTaskCreateStaticPinnedToCore(bench_load_task, "opusload", BENCH_STACK_BYTES / sizeof(StackType_t),
                                                   NULL, BENCH_PRIORITY - 1, stack, &tcb, BENCH_CORE);
+        if (load_task == NULL) {
+            give_memory();
+        }
         return load_task != NULL;
     }
     if (!on && load_task != NULL) {
@@ -267,6 +300,7 @@ bool bench_load(bool on)
         xSemaphoreTake(done, portMAX_DELAY);
         vTaskDelete(load_task);
         load_task = NULL;
+        give_memory();
     }
     return true;
 }
@@ -291,11 +325,15 @@ static int cmd_bench(int argc, char **argv)
     if (done == NULL) {
         done = xSemaphoreCreateBinaryStatic(&done_storage);
     }
+    if (!take_memory()) {
+        return 1;
+    }
     /* A fresh task every run, so its stack starts out filled with the known pattern again. */
     TaskHandle_t t = xTaskCreateStaticPinnedToCore(bench_task, "bench", BENCH_STACK_BYTES / sizeof(StackType_t),
                                                    NULL, BENCH_PRIORITY, stack, &tcb, BENCH_CORE);
     xSemaphoreTake(done, portMAX_DELAY);
     vTaskDelete(t);
+    give_memory();
     printf("Deepest stack: %lu of %d bytes. Live audio was paused during the run.\n",
            (unsigned long)job.stack_used, BENCH_STACK_BYTES);
     return 0;

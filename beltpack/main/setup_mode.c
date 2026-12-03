@@ -19,6 +19,7 @@
 #include "device.h"
 #include "esp_app_desc.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -523,7 +524,12 @@ static void web_start(void)
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.recv_wait_timeout = 10;
     httpd_handle_t server;
-    ESP_ERROR_CHECK(httpd_start(&server, &cfg));
+    esp_err_t err = httpd_start(&server, &cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "web server did not start (%s); %u bytes of internal RAM free", esp_err_to_name(err),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        return; /* the screen still says how to leave */
+    }
     const httpd_uri_t uris[] = {
         {.uri = "/", .method = HTTP_GET, .handler = page},
         {.uri = "/api/status", .method = HTTP_GET, .handler = api_status},
@@ -586,5 +592,6 @@ void setup_mode_start(otc_i2c_t *bus, otc_tca9555_t *main_expander)
     xTaskCreatePinnedToCore(dns_task, "dns", 3072, NULL, 4, NULL, 0);
     web_start();
     xTaskCreatePinnedToCore(watch_task, "setup", 3072, NULL, 3, NULL, 0);
-    ESP_LOGI(TAG, "setup mode: Wi-Fi \"%s\", password on the screen, page http://%s/", ssid, AP_IP);
+    ESP_LOGI(TAG, "setup mode: Wi-Fi \"%s\", password on the screen, page http://%s/ (%u bytes internal RAM free)",
+             ssid, AP_IP, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }

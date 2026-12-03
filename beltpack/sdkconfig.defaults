@@ -44,3 +44,6 @@ CONFIG_HTTPD_MAX_URI_LEN=512
 CONFIG_ESP_WIFI_IRAM_OPT=n
 CONFIG_ESP_WIFI_RX_IRAM_OPT=n
 CONFIG_LWIP_IRAM_OPTIMIZATION=n
+# ...and its buffers in PSRAM: internal RAM left after the show's static buffers is too little
+# for Wi-Fi, lwIP and the web server together.
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
