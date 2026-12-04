@@ -24,6 +24,7 @@ func main() {
 	deadline := flag.Duration("deadline", 6*time.Millisecond, "longest wait for every base's frame")
 	stats := flag.Duration("stats", 10*time.Second, "log each pack's loss this often (0 never)")
 	page := flag.String("http", ":8080", "address of the web page (empty: none)")
+	config := flag.String("config", "packs.json", "file for pack names and key profiles")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
@@ -33,12 +34,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv.Deadline, srv.StatsEvery = *deadline, *stats
+	srv.Deadline, srv.StatsEvery, srv.ConfigPath = *deadline, *stats, *config
+	if err := srv.LoadConfig(); err != nil {
+		log.Fatal(err)
+	}
 	log.Printf("otc-server: listening on %v (Opus %s)", srv.Addr(), opus.Version())
 	if *page != "" {
 		go func() {
 			log.Printf("web page on http://localhost%s", *page)
-			if err := http.ListenAndServe(*page, web.Handler(srv.Status)); err != nil {
+			if err := http.ListenAndServe(*page, web.Handler(srv)); err != nil {
 				log.Printf("web page: %v", err)
 			}
 		}()

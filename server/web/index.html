@@ -44,12 +44,39 @@ th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--lin
 th { color: var(--muted); font-weight: 500; font-size: 13px; }
 tr:last-child td { border-bottom: 0; }
 .empty { color: var(--muted); padding: 24px 0; }
+button { font: inherit; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+         padding: 5px 12px; cursor: pointer; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button.edit { padding: 2px 8px; font-size: 12px; }
+.editor { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 16px; }
+.editor h3 { margin: 0 0 10px; font-size: 16px; }
+.editor label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.editor input[type=text] { font: inherit; width: 100%; max-width: 260px; padding: 6px 8px; border-radius: 6px;
+       border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.editor select { font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line);
+       background: var(--bg); color: var(--ink); }
+.keyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 0;
+          border-top: 1px solid var(--line); font-size: 14px; }
+.keyrow b { width: 48px; }
+.actions { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+#edit-msg { font-size: 13px; color: var(--muted); }
 .wrap { overflow-x: auto; }
 </style>
 </head>
 <body>
 <header><h1>OpenTheatreComms</h1><span id="summary">Connecting…</span></header>
 <main>
+  <section id="editor" class="editor" hidden>
+    <h3 id="edit-title"></h3>
+    <label for="edit-name">Name on the pack (up to 12 characters)</label>
+    <input type="text" id="edit-name" maxlength="12" autocomplete="off">
+    <div id="edit-keys" style="margin-top:12px"></div>
+    <div class="actions">
+      <button type="button" class="primary" id="edit-save">Save</button>
+      <button type="button" id="edit-cancel">Cancel</button>
+      <span id="edit-msg"></span>
+    </div>
+  </section>
   <h2>Packs</h2>
   <div id="packs" class="packs"></div>
   <h2>Bases</h2>
@@ -79,13 +106,21 @@ function pack(p, frame) {
   const gone = frame - p.LastHeard > 25; // not heard for half a second
   const card = el('div', 'pack' + (gone ? ' gone' : ''));
   const top = el('div', 'top');
-  top.append(el('span', 'name', 'Pack ' + p.Pack.ID), el('span', 'small', 'cell ' + p.Pack.Cell));
+  top.append(el('span', 'name', p.Name || 'Pack ' + p.Pack.ID));
+  if (p.UID) {
+    const b = el('button', 'edit', 'Edit');
+    b.type = 'button';
+    b.onclick = () => openEditor(p);
+    top.append(b);
+  }
   card.append(top);
-  if (p.UID) card.append(el('div', 'small', p.UID));
+  card.append(el('div', 'small', (p.Name ? 'pack ' + p.Pack.ID + ' · ' : '') + 'cell ' + p.Pack.Cell +
+                                 (p.UID ? ' · ' + p.UID : '')));
   const keys = el('div', 'keys');
   for (let k = 0; k < 4; k++) {
-    const key = el('div', 'key' + ((p.Keys >> k) & 1 ? ' on' : ''), 'Key ' + (k + 1));
-    key.append(el('small', '', 'level ' + p.Levels[k]));
+    const kp = p.Profile[k];
+    const key = el('div', 'key' + ((p.Keys >> k) & 1 ? ' on' : ''), 'CH ' + (kp.Channel + 1));
+    key.append(el('small', '', kp.Listen ? 'level ' + p.Levels[k] : 'not heard'));
     keys.append(key);
   }
   card.append(keys);
@@ -129,6 +164,56 @@ async function refresh() {
     $('summary').textContent = 'Server not answering';
   }
 }
+// The editor sits outside the cards, which are redrawn five times a second.
+let editing = null;
+function openEditor(p) {
+  editing = p.UID;
+  $('edit-title').textContent = 'Pack ' + p.Pack.ID + ' · ' + p.UID;
+  $('edit-name').value = p.Name || '';
+  const box = $('edit-keys');
+  box.replaceChildren();
+  for (let k = 0; k < 4; k++) {
+    const kp = p.Profile[k];
+    const row = el('div', 'keyrow');
+    row.append(el('b', '', 'Key ' + (k + 1)));
+    const ch = el('select');
+    ch.setAttribute('aria-label', 'Key ' + (k + 1) + ' channel');
+    for (let c = 0; c < 16; c++) {
+      const o = el('option', '', 'Channel ' + (c + 1));
+      o.value = c; o.selected = c === kp.Channel;
+      ch.append(o);
+    }
+    const talk = el('label'), tk = el('input');
+    tk.type = 'checkbox'; tk.checked = kp.Talk;
+    talk.append(tk, ' talks');
+    const listen = el('label'), ls = el('input');
+    ls.type = 'checkbox'; ls.checked = kp.Listen;
+    listen.append(ls, ' listens');
+    [talk, listen].forEach((l) => { l.style.display = 'inline'; l.style.color = 'inherit'; });
+    row.append(ch, talk, listen);
+    row.dataset.key = k;
+    box.append(row);
+  }
+  $('edit-msg').textContent = '';
+  $('editor').hidden = false;
+  $('edit-name').focus();
+}
+$('edit-cancel').onclick = () => { $('editor').hidden = true; editing = null; };
+$('edit-save').onclick = async () => {
+  const keys = [...$('edit-keys').children].map((row) => {
+    const [ch, tk, ls] = row.querySelectorAll('select, input');
+    return { Channel: Number(ch.value), Talk: tk.checked, Listen: ls.checked };
+  });
+  $('edit-msg').textContent = 'Saving…';
+  const r = await fetch('/api/pack', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid: editing, name: $('edit-name').value, keys }) });
+  if (r.ok) {
+    $('edit-msg').textContent = 'Saved.';
+    setTimeout(() => { $('editor').hidden = true; editing = null; }, 600);
+  } else {
+    $('edit-msg').textContent = (await r.text()).trim();
+  }
+};
 refresh();
 setInterval(refresh, 200);
 </script>
