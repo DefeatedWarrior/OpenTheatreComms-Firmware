@@ -39,12 +39,12 @@ import (
 const (
 	SampleRate   = 16000
 	FrameSamples = 320 // 20 ms
-	MaxBytes     = 64  // the radio slot
+	MaxBytes     = 60  // the radio slot: protocol.AudioMaxBytes (the AES tag took 4 of the old 64)
 )
 
 // Config is how an encoder is set up. It matches otc_codec_config_t.
 type Config struct {
-	Bitrate         int  // bits per second, 6000..25600
+	Bitrate         int  // bits per second, 6000..24000 (MaxBytes a frame)
 	Complexity      int  // 0..10
 	FEC             bool // a low-rate copy of the previous frame in each packet
 	ExpectedLossPct int  // 0..100: how much to spend on that copy
