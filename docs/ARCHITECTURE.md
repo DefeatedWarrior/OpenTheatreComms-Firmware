@@ -279,8 +279,10 @@ datagram), carries calls (shown 0.5 s), activity, who is talking on each key (ca
 conceals a lost talker for up to 3 frames, forgets a pack silent for 5 s, and encodes each mix. The Down datagram goes
 back at once, for the next frame's downlink. 12 packs with 4 talking take 1.2 ms a frame on a Mac. Each pack's loss,
 battery and signal are logged every 10 s for walk tests. `server/sim` (`cmd/otc-sim`) is a base with simulated packs;
-`serve_test` runs it against the real server on the loopback at 0 and 10 % loss. Planned: names and key profiles
-over the wire, configuration and web page, main and standby instances, programme feed.
+`serve_test` runs it against the real server on the loopback at 0 and 10 % loss. `server/web` is the web page: the
+network loop publishes a snapshot five times a second (`Server.Status`), so the page never touches the engine; the
+page polls `/api/status` and shows each pack's keys, levels, voice meter, battery, signal and loss. Planned: names
+and key profiles over the wire, configuration on the page, main and standby instances, programme feed.
 
 ## Where the code is
 

@@ -27,7 +27,12 @@ func TestEndToEnd(t *testing.T) {
 			Frames: 400, Tick: 4 * time.Millisecond, TalkFrames: 100, LossPct: loss, Seed: 1})
 		cancel()
 		<-done
+		st := srv.Status()
 		eng.Close()
+		if len(st.Bases) != 1 || st.Bases[0].NetID != 7 || len(st.Packs) != 4 || st.Packs[0].Battery != 90 ||
+			st.Packs[3].Levels != [4]uint8{10, 10, 10, 10} {
+			t.Errorf("status %+v", st)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

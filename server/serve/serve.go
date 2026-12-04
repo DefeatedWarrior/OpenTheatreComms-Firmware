@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"sort"
+	"sync"
 	"time"
 
 	"opentheatrecomms/server/engine"
@@ -35,6 +36,25 @@ type pending struct {
 	cells map[uint8][]wire.Up
 }
 
+// BaseStatus is one base as the server sees it.
+type BaseStatus struct {
+	Cell     uint8
+	NetID    uint16
+	Addr     string
+	Frames   uint64 // datagrams received
+	Late     uint64 // arrived after their frame was mixed
+	LastSeen time.Time
+}
+
+// Snapshot is the show right now, for the web page. Taken by the network loop five times a
+// second, so reading it never touches the engine.
+type Snapshot struct {
+	Time  time.Time
+	Frame uint32
+	Bases []BaseStatus
+	Packs []engine.Stats
+}
+
 // Server mixes for every base that sends to it.
 type Server struct {
 	Deadline   time.Duration // wait at most this long for every base's Up (default 6 ms)
@@ -48,6 +68,33 @@ type Server struct {
 	mixed   uint32 // the last frame mixed
 	started bool
 	buf     []byte
+
+	snapMu   sync.Mutex
+	snap     Snapshot
+	nextSnap time.Time
+}
+
+// Status is the latest snapshot. Safe from any goroutine.
+func (s *Server) Status() Snapshot {
+	s.snapMu.Lock()
+	defer s.snapMu.Unlock()
+	return s.snap
+}
+
+func (s *Server) takeSnapshot(now time.Time) {
+	snap := Snapshot{Time: now, Frame: s.mixed, Packs: s.eng.Stats()}
+	for cell, b := range s.bases {
+		addr := ""
+		if b.addr != nil {
+			addr = b.addr.String()
+		}
+		snap.Bases = append(snap.Bases, BaseStatus{Cell: cell, NetID: b.netID, Addr: addr, Frames: b.frames,
+			Late: b.late, LastSeen: b.lastSeen})
+	}
+	sort.Slice(snap.Bases, func(i, j int) bool { return snap.Bases[i].Cell < snap.Bases[j].Cell })
+	s.snapMu.Lock()
+	s.snap = snap
+	s.snapMu.Unlock()
 }
 
 // New listens on addr ("127.0.0.1:0" for any free port) and mixes with eng.
@@ -73,6 +120,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go func() { <-ctx.Done(); s.conn.SetReadDeadline(time.Now()) }()
 	nextStats := time.Now().Add(s.StatsEvery)
 	var ups []wire.Up
+	defer func() { s.takeSnapshot(time.Now()) }() // the last state stays readable
 	for ctx.Err() == nil {
 		wait := time.Now().Add(100 * time.Millisecond)
 		for _, p := range s.frames {
@@ -95,6 +143,10 @@ func (s *Server) Run(ctx context.Context) error {
 			}
 		}
 		s.flush(now, false)
+		if now.After(s.nextSnap) {
+			s.nextSnap = now.Add(200 * time.Millisecond)
+			s.takeSnapshot(now)
+		}
 		if s.StatsEvery > 0 && now.After(nextStats) {
 			nextStats = now.Add(s.StatsEvery)
 			s.logStats()
@@ -201,7 +253,8 @@ func (s *Server) logStats() {
 	}
 }
 
-// String sums up the bases, for tests and logs.
+// String sums up the latest snapshot.
 func (s *Server) String() string {
-	return fmt.Sprintf("%d bases, last frame %d", len(s.bases), s.mixed)
+	st := s.Status()
+	return fmt.Sprintf("%d bases, %d packs, last frame %d", len(st.Bases), len(st.Packs), st.Frame)
 }

@@ -46,14 +46,21 @@ type PackKey struct {
 	ID   uint8
 }
 
-// Stats is one pack's count since it was first heard.
+// Stats is one pack's counts since it was first heard, and how it is right now.
 type Stats struct {
 	Pack      PackKey
 	Heard     uint64 // uplinks heard
 	Missing   uint64 // frames its base reported without it
 	Concealed uint64 // of those, filled in by Opus
 	Battery   uint8
+	Charging  bool
 	RSSI      int8
+	// Now: as of the last frame mixed.
+	Keys      uint8       // talk keys open
+	Reply     bool        // talking to its last caller
+	Peak      int16       // loudest sample of its audio this frame, 0 when silent
+	Levels    [Keys]uint8 // its listen levels
+	LastHeard uint32      // frame
 }
 
 type pack struct {
@@ -120,7 +127,21 @@ func (e *Engine) SetProfile(k PackKey, p Profile) {
 func (e *Engine) Stats() []Stats {
 	out := make([]Stats, 0, len(e.order))
 	for _, p := range e.order {
-		out = append(out, p.stats)
+		s := p.stats
+		s.Keys, s.Reply, s.Levels, s.LastHeard = p.keys, p.reply, p.levels, p.lastHeard
+		if p.lastHeard != e.frame {
+			s.Keys, s.Reply = 0, false
+		}
+		s.Peak = 0
+		if p.have {
+			for _, v := range p.pcm {
+				if v < 0 {
+					v = -(v + 1)
+				}
+				s.Peak = max(s.Peak, v)
+			}
+		}
+		out = append(out, s)
 	}
 	return out
 }
@@ -223,7 +244,7 @@ func (e *Engine) Frame(n uint32, cells map[uint8][]wire.Up) (map[uint8][]wire.Do
 				p.levels = u.Levels
 			}
 			p.stats.Heard++
-			p.stats.Battery, p.stats.RSSI = u.Battery, u.RSSI
+			p.stats.Battery, p.stats.Charging, p.stats.RSSI = u.Battery, u.Charging, u.RSSI
 			p.concealed = 0
 			p.talking = len(u.Audio) > 0
 			if p.talking && p.dec.Decode(u.Audio, p.pcm[:]) == nil {

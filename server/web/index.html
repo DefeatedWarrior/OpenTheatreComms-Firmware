@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenTheatreComms</title>
+<style>
+:root {
+  --bg: #f6f6f4; --card: #ffffff; --ink: #1b1b1a; --muted: #6b6b66; --line: #e2e2dd;
+  --talk: #d92d20; --ok: #12873f; --warn: #b54708; --meter: #12873f; --off: #d9d9d4;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151514; --card: #1f1f1d; --ink: #ececea; --muted: #9a9a94; --line: #33332f;
+          --talk: #f04438; --ok: #32d583; --warn: #fdb022; --meter: #32d583; --off: #3a3a36; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+       font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 16px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap;
+         align-items: baseline; gap: 4px 16px; }
+h1 { font-size: 18px; margin: 0; }
+#summary { color: var(--muted); }
+main { padding: 16px; max-width: 1100px; margin: 0 auto; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 20px 0 8px; }
+.packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.pack { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.pack.gone { opacity: .45; }
+.top { display: flex; justify-content: space-between; align-items: baseline; }
+.name { font-weight: 600; font-size: 16px; }
+.small { color: var(--muted); font-size: 13px; }
+.keys { display: flex; gap: 6px; margin: 10px 0 8px; }
+.key { flex: 1; text-align: center; border-radius: 6px; padding: 4px 0; font-size: 12px; font-weight: 600;
+       background: var(--off); color: var(--muted); }
+.key.on { background: var(--talk); color: #fff; }
+.key small { display: block; font-weight: 400; opacity: .8; }
+.meter { height: 6px; border-radius: 3px; background: var(--off); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--meter); transition: width .15s; }
+.row { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; }
+.warn { color: var(--warn); }
+.reply { color: var(--talk); font-weight: 600; font-size: 12px; }
+table { border-collapse: collapse; width: 100%; background: var(--card); border: 1px solid var(--line);
+        border-radius: 10px; overflow: hidden; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; font-size: 13px; }
+tr:last-child td { border-bottom: 0; }
+.empty { color: var(--muted); padding: 24px 0; }
+.wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header><h1>OpenTheatreComms</h1><span id="summary">Connecting…</span></header>
+<main>
+  <h2>Packs</h2>
+  <div id="packs" class="packs"></div>
+  <h2>Bases</h2>
+  <div class="wrap"><table><thead><tr><th>Cell</th><th>Network</th><th>Address</th><th>Frames</th><th>Late</th><th>Heard</th></tr></thead>
+  <tbody id="bases"></tbody></table></div>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+// Loudest sample to a bar: -60 dBFS empty, 0 dBFS full.
+function meterPct(peak) {
+  if (!peak) return 0;
+  const db = 20 * Math.log10(peak / 32767);
+  return Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+}
+function ago(t, now) {
+  const s = Math.max(0, (now - new Date(t)) / 1000);
+  return s < 1.5 ? 'now' : s < 90 ? Math.round(s) + ' s ago' : Math.round(s / 60) + ' min ago';
+}
+function pack(p, frame) {
+  const gone = frame - p.LastHeard > 25; // not heard for half a second
+  const card = el('div', 'pack' + (gone ? ' gone' : ''));
+  const top = el('div', 'top');
+  top.append(el('span', 'name', 'Pack ' + p.Pack.ID), el('span', 'small', 'cell ' + p.Pack.Cell));
+  card.append(top);
+  const keys = el('div', 'keys');
+  for (let k = 0; k < 4; k++) {
+    const key = el('div', 'key' + ((p.Keys >> k) & 1 ? ' on' : ''), 'Key ' + (k + 1));
+    key.append(el('small', '', 'level ' + p.Levels[k]));
+    keys.append(key);
+  }
+  card.append(keys);
+  const m = el('div', 'meter');
+  const bar = el('i');
+  bar.style.width = meterPct(p.Peak) + '%';
+  m.append(bar);
+  card.append(m);
+  const total = p.Heard + p.Missing;
+  const loss = total ? (100 * p.Missing / total) : 0;
+  const r1 = el('div', 'row');
+  const bat = el('span', p.Battery < 15 && !p.Charging ? 'warn' : '', 'Battery ' + p.Battery + ' %' + (p.Charging ? ' +' : ''));
+  r1.append(bat, el('span', '', p.RSSI + ' dBm'));
+  const r2 = el('div', 'row');
+  r2.append(el('span', loss >= 2 ? 'warn' : '', 'Lost ' + loss.toFixed(1) + ' %'),
+            p.Reply ? el('span', 'reply', 'REPLY') : el('span', 'small', gone ? 'not heard' : ''));
+  card.append(r1, r2);
+  return card;
+}
+async function refresh() {
+  try {
+    const r = await fetch('/api/status', { cache: 'no-store' });
+    const s = await r.json();
+    const now = new Date(s.Time);
+    const packs = s.Packs || [], bases = s.Bases || [];
+    const talking = packs.filter((p) => p.Keys || p.Reply).length;
+    $('summary').textContent = bases.length
+      ? bases.length + (bases.length === 1 ? ' base' : ' bases') + ' · ' + packs.length +
+        (packs.length === 1 ? ' pack' : ' packs') + ' · ' + talking + ' talking'
+      : 'No base heard yet';
+    const pl = $('packs');
+    pl.replaceChildren(...packs.map((p) => pack(p, s.Frame)));
+    if (!packs.length) pl.append(el('div', 'empty', 'No packs yet.'));
+    $('bases').replaceChildren(...bases.map((b) => {
+      const tr = el('tr');
+      [b.Cell, b.NetID, b.Addr, b.Frames, b.Late, ago(b.LastSeen, now)].forEach((v) => tr.append(el('td', '', String(v))));
+      return tr;
+    }));
+  } catch (e) {
+    $('summary').textContent = 'Server not answering';
+  }
+}
+refresh();
+setInterval(refresh, 200);
+</script>
+</body>
+</html>
