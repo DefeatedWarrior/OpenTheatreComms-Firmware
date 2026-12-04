@@ -1,0 +1,33 @@
+# Every test that runs without boards, as tools/host_test.sh does on a Mac: the C libraries
+# (common/ and components/, with the address and undefined-behaviour sanitizers) and the Go
+# mixer server, which is checked against test vectors the C code writes.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  host:
+    name: Host tests
+    runs-on: ubuntu-latest
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - name: Compiler, Ninja and libopus
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang ninja-build libopus-dev pkg-config
+
+      - name: Tests
+        run: tools/host_test.sh

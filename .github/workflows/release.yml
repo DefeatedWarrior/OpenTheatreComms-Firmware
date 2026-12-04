@@ -1,0 +1,106 @@
+# Release builds and the browser flasher.
+#
+# Pushing a tag vX.Y.Z builds the beltpack with that version (tools/release.sh) and publishes a
+# GitHub Release with:
+#   opentheatrecomms-beltpack-<version>-full.bin  everything, flashed at 0x0 (wipes the pack)
+#   opentheatrecomms-beltpack-<version>-ota.bin   the app, for setup mode's Firmware update
+#   flasher.json                                  the board list for the flasher page
+#   SHA256SUMS.txt
+# Versions before 1.0, and any with a '-' (v1.0.0-rc.1), are published as pre-releases.
+#
+# The flasher is https://defeatedwarrior.github.io/flasher.html#beltpack (repository
+# DefeatedWarrior/DefeatedWarrior.github.io). Its "OpenTheatreComms firmware" workflow copies
+# the newest release next to the page within a few hours, or at once when it is run by hand:
+# browsers can't load GitHub release downloads from another site.
+#
+# Running this workflow by hand (Actions > Release > Run workflow) is a dry run: it builds the
+# files and keeps them as a workflow artifact, but publishes nothing.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            version=${TAG#v}
+          else
+            version="0.0.0-dev.${GITHUB_SHA::7}"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z._-]+)?$'; then
+            echo "::error::Version \"$version\" (tag $TAG) is not like 1.2.3 or 1.2.3-rc.1"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version"
+
+      # The images are built, merged and summed inside the ESP-IDF container, so the esptool
+      # that merges them is the one that came with this ESP-IDF.
+      - name: Build
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: esp32s3
+          command: >-
+            tools/release.sh ${{ steps.version.outputs.version }} dist &&
+            cd dist && sha256sum -- *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Keep the files (dry run)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run
+          path: dist/
+          if-no-files-found: error
+
+      - name: Release notes
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "**Install from your browser:** https://defeatedwarrior.github.io/flasher.html#beltpack"
+            echo "(Chrome or Edge on a computer, over USB). New releases show up there within a few hours."
+            echo
+            echo "- \`opentheatrecomms-beltpack-$VERSION-full.bin\`: the complete image, for a first install"
+            echo "  or a recovery. Flash it at 0x0, for example \`esptool --chip esp32s3 write-flash 0x0 <file>\`."
+            echo "  It wipes the pack's name, settings and network pairing."
+            echo "- \`opentheatrecomms-beltpack-$VERSION-ota.bin\`: the update for a pack that already runs this"
+            echo "  firmware. On the pack, Menu > Setup mode; on the set-up page, Firmware update. The pack keeps"
+            echo "  its settings and pairing, and goes back to its old firmware by itself if the new one can't start."
+            echo
+            echo "\`SHA256SUMS.txt\` has the checksums; \`flasher.json\` lists the board for the browser flasher."
+            echo "What has been checked on hardware so far is in the README's Status section."
+          } > "$RUNNER_TEMP/notes.md"
+
+      - name: Publish the GitHub Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v3
+        with:
+          name: OpenTheatreComms firmware ${{ github.ref_name }}
+          body_path: ${{ runner.temp }}/notes.md
+          generate_release_notes: true
+          prerelease: ${{ startsWith(github.ref_name, 'v0.') || contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.bin
+            dist/flasher.json
+            dist/SHA256SUMS.txt

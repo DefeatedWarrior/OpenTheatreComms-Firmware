@@ -1,0 +1,42 @@
+# Builds the board firmware with ESP-IDF v6.1 on every change: the beltpack application and the
+# two board test apps. ESP-IDF's own size check fails a build whose app outgrows its partition.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: beltpack,      path: beltpack,              target: esp32s3 }
+          - { name: beltpack_test, path: bringup/beltpack_test, target: esp32s3 }
+          - { name: base_test,     path: bringup/base_test,     target: esp32p4 }
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: ${{ matrix.target }}
+          path: ${{ matrix.path }}
+          command: idf.py build
+
+      - name: Upload the images
+        uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.name }}
+          path: |
+            ${{ matrix.path }}/build/*.bin
+            ${{ matrix.path }}/build/bootloader/bootloader.bin
+            ${{ matrix.path }}/build/partition_table/partition-table.bin
+            ${{ matrix.path }}/build/flasher_args.json
+          if-no-files-found: error
