@@ -258,6 +258,18 @@ static uint8_t signal_bars(const radio_status_t *rs)
     return (uint8_t)bars;
 }
 
+/* A key profile (protocol.h bytes) onto the tiles; one that is not valid changes nothing. */
+static void show_key_profile(const uint8_t bytes[OTC_KEY_PROFILE_BYTES])
+{
+    otc_key_profile_t keys[OTC_NUM_KEYS];
+    if (!otc_key_profile_decode(keys, bytes, OTC_KEY_PROFILE_BYTES)) {
+        return;
+    }
+    for (uint8_t k = 0; k < OTC_NUM_KEYS; k++) {
+        otc_ui_set_key_profile(&ui, k, keys[k].channel, keys[k].talk, keys[k].listen);
+    }
+}
+
 static void radio_into_status(const radio_status_t *rs, otc_ui_status_t *st)
 {
     if (!rs->radio_ok) {
@@ -501,9 +513,12 @@ static void ui_task(void *arg)
     ui_settings_from_store(&set);
     uint32_t now = (uint32_t)(esp_log_timestamp());
     otc_ui_init(&ui, &set, esp_app_get_description()->version, now);
+    uint8_t key_profile[OTC_KEY_PROFILE_BYTES];
+    device_key_profile(key_profile); /* the last base's, until this one sends its own */
+    show_key_profile(key_profile);
 
     otc_ui_status_t st = {.battery_pct = -1, .hours_left = -1};
-    uint32_t talk_off_seen = 0;
+    uint32_t talk_off_seen = 0, key_profile_seen = 0;
     uint8_t sent_talk = 0, sent_call = 0, sent_levels[4] = {0};
     bool sent_reply = false, keys_dirty = true, levels_dirty = true, motor = false;
     int8_t sent_pct = -2;
@@ -536,6 +551,15 @@ static void ui_task(void *arg)
         if (rs.talk_off_count != talk_off_seen) {
             talk_off_seen = rs.talk_off_count;
             otc_ui_talk_off(&ui, rs.talk_off_keys);
+        }
+        /* A key profile from the base: on the tiles at once, kept for the next switch-on (a
+         * flash write only when it changed). */
+        if (rs.key_profile_count != key_profile_seen) {
+            key_profile_seen = rs.key_profile_count;
+            show_key_profile(rs.key_profile);
+            if (!device_set_key_profile(rs.key_profile)) {
+                ESP_LOGW(TAG, "key profile not stored");
+            }
         }
         /* Levels set by the base (web UI) become ours, stored like a dial change. */
         if (rs.base_levels_count != base_levels_seen) {

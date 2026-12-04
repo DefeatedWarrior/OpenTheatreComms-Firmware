@@ -36,6 +36,7 @@ static bool paired;
 static uint16_t net_id = DEV_NET_ID;
 static uint8_t net_key[OTC_KEY_BYTES];
 static char name[DEVICE_NAME_MAX + 1];
+static uint8_t key_profile[OTC_KEY_PROFILE_BYTES];
 static bool setup_requested;
 
 void device_init(void)
@@ -43,6 +44,9 @@ void device_init(void)
     setup_requested = boot_request == SETUP_MAGIC && esp_reset_reason() == ESP_RST_SW;
     boot_request = 0; /* a crash in setup mode comes back to the show */
     memcpy(net_key, DEV_KEY, sizeof net_key);
+    otc_key_profile_t keys[OTC_NUM_KEYS];
+    otc_key_profile_default(keys);
+    otc_key_profile_encode(key_profile, sizeof key_profile, keys);
     nvs_ok = nvs_open("device", NVS_READWRITE, &nvs) == ESP_OK;
     if (!nvs_ok) {
         ESP_LOGE(TAG, "no NVS: development network, no name");
@@ -60,6 +64,11 @@ void device_init(void)
     len = sizeof name;
     if (nvs_get_str(nvs, "name", name, &len) != ESP_OK) {
         name[0] = '\0';
+    }
+    uint8_t kept[OTC_KEY_PROFILE_BYTES];
+    len = sizeof kept;
+    if (nvs_get_blob(nvs, "keys", kept, &len) == ESP_OK && otc_key_profile_decode(keys, kept, len)) {
+        memcpy(key_profile, kept, sizeof key_profile);
     }
     ESP_LOGI(TAG, "%s network %u%s%s", paired ? "paired to" : "not paired: development", net_id,
              name[0] ? ", name " : "", name);
@@ -123,6 +132,25 @@ bool device_set_name(const char *n)
     }
     memcpy(name, n, len + 1);
     return true;
+}
+
+void device_key_profile(uint8_t out[OTC_KEY_PROFILE_BYTES])
+{
+    memcpy(out, key_profile, OTC_KEY_PROFILE_BYTES);
+}
+
+bool device_set_key_profile(const uint8_t profile[OTC_KEY_PROFILE_BYTES])
+{
+    otc_key_profile_t keys[OTC_NUM_KEYS];
+    if (!otc_key_profile_decode(keys, profile, OTC_KEY_PROFILE_BYTES)) {
+        return false;
+    }
+    if (memcmp(profile, key_profile, sizeof key_profile) == 0) {
+        return true; /* given again at each join: no flash write */
+    }
+    memcpy(key_profile, profile, sizeof key_profile);
+    return nvs_ok && nvs_set_blob(nvs, "keys", key_profile, sizeof key_profile) == ESP_OK &&
+           nvs_commit(nvs) == ESP_OK;
 }
 
 bool device_setup_requested(void)

@@ -520,7 +520,7 @@ static void hook_on_ctrl(void *ctx, const otc_ctrl_block_t *b)
 {
     (void)ctx;
     status.ctrl_received++;
-    status.ctrl_last_type = b->type; /* key profiles and the rest arrive in milestone 4 */
+    status.ctrl_last_type = b->type;
     if (b->type == OTC_CTRL_NAME && b->len <= OTC_NAME_MAX_BYTES) {
         for (int i = 0; i < b->len; i++) {
             uint8_t c = b->data[i];
@@ -532,6 +532,12 @@ static void hook_on_ctrl(void *ctx, const otc_ctrl_block_t *b)
         status.talk_off_count++;
     } else if (b->type == OTC_CTRL_TALKERS && b->len == 4) {
         memcpy(status.talkers, b->data, 4);
+    } else if (b->type == OTC_CTRL_KEY_PROFILE) {
+        otc_key_profile_t keys[OTC_NUM_KEYS];
+        if (otc_key_profile_decode(keys, b->data, b->len)) {
+            memcpy(status.key_profile, b->data, OTC_KEY_PROFILE_BYTES);
+            status.key_profile_count++;
+        }
     }
     if (b->type == OTC_CTRL_LEVELS && b->len == 4) {
         for (int i = 0; i < 4; i++) {
@@ -715,6 +721,8 @@ static void handle(const radio_cmd_t *cmd)
         memcpy(status.base_levels, keep.base_levels, sizeof status.base_levels);
         status.talk_off_count = keep.talk_off_count;
         status.talk_off_keys = keep.talk_off_keys;
+        status.key_profile_count = keep.key_profile_count;
+        memcpy(status.key_profile, keep.key_profile, sizeof status.key_profile);
         levels_pending = true;
         status.pair_answers = keep.pair_answers; /* compared by the UI task too */
         pj.state = PJ_IDLE;
@@ -893,6 +901,27 @@ static const char *state_name(otc_link_state_t s)
     return s == OTC_LINK_SCAN ? "scanning" : s == OTC_LINK_JOIN ? "joining" : "connected";
 }
 
+/* "1, 5 listen, 3 talk, -": what each key does, as the server's page and otc-sim show it. */
+static void format_keys(char *out, size_t cap, const uint8_t bytes[OTC_KEY_PROFILE_BYTES])
+{
+    otc_key_profile_t keys[OTC_NUM_KEYS];
+    out[0] = '\0';
+    if (!otc_key_profile_decode(keys, bytes, OTC_KEY_PROFILE_BYTES)) {
+        snprintf(out, cap, "?");
+        return;
+    }
+    size_t n = 0;
+    for (unsigned k = 0; k < OTC_NUM_KEYS && n < cap; k++) {
+        const char *sep = k ? ", " : "";
+        if (!keys[k].talk && !keys[k].listen) {
+            n += (size_t)snprintf(out + n, cap - n, "%s-", sep);
+        } else {
+            n += (size_t)snprintf(out + n, cap - n, "%s%u%s", sep, keys[k].channel + 1u,
+                                  keys[k].talk && keys[k].listen ? "" : keys[k].talk ? " talk" : " listen");
+        }
+    }
+}
+
 static void print_status(void)
 {
     radio_status_t s;
@@ -926,6 +955,11 @@ static void print_status(void)
         printf(" by pack %u on keys %X", s.caller_id, s.call_keys);
     }
     printf(" | activity %X | levels %u %u %u %u\n", s.activity, s.levels[0], s.levels[1], s.levels[2], s.levels[3]);
+    char keys[48];
+    uint8_t kept[OTC_KEY_PROFILE_BYTES];
+    device_key_profile(kept);
+    format_keys(keys, sizeof keys, kept);
+    printf("  keys %s | key profiles from the base %lu\n", keys, (unsigned long)s.key_profile_count);
     printf("  antenna %c in use | beacon strength A %d dBm, B %d dBm | downlinks lost in last 16: %u\n",
            s.antenna ? 'B' : 'A', s.rssi_dbm[0], s.rssi_dbm[1], s.loss);
     printf("  beacons %lu (missed %lu) | uplinks %lu (skipped %lu) | downlinks %lu (lost %lu)\n",
@@ -945,6 +979,34 @@ static void print_status(void)
         printf("  virtual base: heard %lu uplinks, missed %lu, joins %lu%s\n", (unsigned long)s.v_uplinks,
                (unsigned long)s.v_uplinks_lost, (unsigned long)s.v_joins, s.v_pair_open ? " | pairing mode" : "");
     }
+}
+
+/* One key for `radio say keys`: "5" talks and listens on channel 5, "5l" only listens, "5t"
+ * only talks, "-" has no channel. */
+static bool parse_key(const char *s, otc_key_profile_t *k)
+{
+    if (strcmp(s, "-") == 0) {
+        *k = (otc_key_profile_t){0};
+        return true;
+    }
+    char *end;
+    long ch = strtol(s, &end, 10);
+    if (end == s || ch < 1 || ch > (long)OTC_CHANNELS) {
+        return false;
+    }
+    bool talk = true, listen = true;
+    if (*end == 'l' || *end == 'L') {
+        talk = false;
+        end++;
+    } else if (*end == 't' || *end == 'T') {
+        listen = false;
+        end++;
+    }
+    if (*end != '\0') {
+        return false;
+    }
+    *k = (otc_key_profile_t){.channel = (uint8_t)(ch - 1), .talk = talk, .listen = listen};
+    return true;
 }
 
 static int cmd_radio(int argc, char **argv)
@@ -1031,8 +1093,21 @@ static int cmd_radio(int argc, char **argv)
             for (int i = 0; i < 4; i++) {
                 cmd.data[i] = (uint8_t)atoi(argv[3 + i]);
             }
+        } else if (strcmp(argv[2], "keys") == 0 && argc == 7) {
+            otc_key_profile_t keys[OTC_NUM_KEYS];
+            bool ok = true;
+            for (int k = 0; k < (int)OTC_NUM_KEYS && ok; k++) {
+                ok = parse_key(argv[3 + k], &keys[k]);
+            }
+            cmd.type = OTC_CTRL_KEY_PROFILE;
+            cmd.len = ok ? (uint8_t)otc_key_profile_encode(cmd.data, sizeof cmd.data, keys) : 0;
+            if (cmd.len == 0) {
+                printf("radio say keys <k1> <k2> <k3> <k4>: each 1..16 (talk and listen), 5l (listen only),\n"
+                       "5t (talk only) or - (no channel)\n");
+                return 1;
+            }
         } else {
-            printf("radio say name <text> | off [keys 0..F] | levels <l1> <l2> <l3> <l4>\n");
+            printf("radio say name <text> | off [keys 0..F] | levels <l1> <l2> <l3> <l4> | keys <k1> <k2> <k3> <k4>\n");
             return 1;
         }
         if (backend != RADIO_BACKEND_VIRTUAL && backend != RADIO_BACKEND_BASE) {
@@ -1056,7 +1131,7 @@ static int cmd_radio(int argc, char **argv)
            "radio base              act as a base for other packs, on the LR2021 (test aid until the base exists)\n"
            "radio pair [s] | stop   put the virtual or test base into pairing mode (default 120 s)\n"
            "radio talk <0..F>       hold talk keys open (bit n = key n+1), as the keys would\n"
-           "radio say ...           make the virtual or test base send a name, talk off or levels (test aid)\n");
+           "radio say ...           make the virtual or test base send a name, talk off, levels or keys (test aid)\n");
     return 1;
 }
 

@@ -61,6 +61,8 @@ typedef struct {
     uint8_t talk_off_keys;      /* keys the base last switched off */
     uint32_t talk_off_count;    /* how many times it has */
     uint8_t talkers[4];         /* pack talking on each key's channel, 0 none */
+    uint8_t key_profile[OTC_KEY_PROFILE_BYTES]; /* the base's latest KEY_PROFILE (protocol.h) */
+    uint32_t key_profile_count; /* how many it has sent: the UI task shows and keeps each */
     otc_pack_link_stats_t link;
     /* timing: how late the task was for the moment it had to act, microseconds */
     int32_t late_max_us;

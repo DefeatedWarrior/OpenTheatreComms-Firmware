@@ -6,6 +6,8 @@
  *                never paired uses the development network (not a secret), so the bench
  *                set-up keeps working.
  *   Name         a name of its own (up to 12 characters), shown until the base sends one.
+ *   Key profile  each key's channel, and whether it talks and listens there, as a base last
+ *                gave it (protocol.h), so the tiles are right from switch-on.
  *   Setup mode   a restart into the Wi-Fi set-up mode (setup_mode.c) instead of the show.
  *   Factory reset  everything in NVS erased (settings, pairing, name), then a restart.
  */
@@ -34,6 +36,13 @@ bool device_clear_net(void);
 const char *device_name(void);
 /* Printable ASCII only, at most DEVICE_NAME_MAX characters. False if refused or not stored. */
 bool device_set_name(const char *name);
+
+/* The key profile in use (OTC_KEY_PROFILE_BYTES): the last one a base gave, else the default
+ * (key n on channel n-1, talking and listening). */
+void device_key_profile(uint8_t out[OTC_KEY_PROFILE_BYTES]);
+/* Use and keep a profile a base gave. Writes flash only when it differs from the one in use.
+ * False if it is not a valid profile, or could not be stored (it is still used). */
+bool device_set_key_profile(const uint8_t profile[OTC_KEY_PROFILE_BYTES]);
 
 /* True once, at start-up, when the last restart asked for setup mode. */
 bool device_setup_requested(void);
