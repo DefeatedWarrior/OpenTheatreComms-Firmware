@@ -155,7 +155,8 @@ static void tile(const otc_ui_t *ui, otc_fb_t *fb, int k)
         }
     }
     otc_fb_text(fb, x + 9, y + 3, ui->label[k], 1, on);
-    if (ui->keys[k].mode == OTC_KEY_OFF) {
+    /* No level for a key that does not listen (its profile) or one switched off (its mode). */
+    if (!(ui->listen_keys & (1u << k)) || ui->set.value[OTC_UI_SET_MODE1 + k] == OTC_KEY_OFF) {
         return;
     }
     char n[4];

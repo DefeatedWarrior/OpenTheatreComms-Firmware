@@ -147,6 +147,7 @@ typedef struct {
     otc_key_t keys[OTC_UI_KEYS];
     otc_key_timing_t timing;
     char label[OTC_UI_KEYS][OTC_UI_LABEL_MAX + 1];
+    uint8_t talk_keys, listen_keys; /* from the key profiles: keys that may talk, keys that listen */
     uint32_t now_ms;
     otc_ui_input_t last_in;
     otc_ui_status_t st;
@@ -190,8 +191,15 @@ typedef struct {
  * screen shows `version` for OTC_UI_SPLASH_MS. */
 void otc_ui_init(otc_ui_t *ui, const otc_ui_settings_t *set, const char *version, uint32_t now_ms);
 
-/* A key's label (from its key profile; "CH 1" .. "CH 4" until one arrives). */
+/* A key's label ("CH 1" .. "CH 4" until a key profile gives another). */
 void otc_ui_set_key_label(otc_ui_t *ui, uint8_t key, const char *label);
+
+/* A key's profile, from the base (until one comes, key n talks and listens on channel n-1):
+ * the channel it is on (0..15) and whether it talks and listens there. Its label becomes
+ * "CH 1" .. "CH 16". A key that only listens shows its level but neither talks nor calls
+ * ("Listen only" when pressed); one that only talks shows no level, and its dial passes it
+ * by; one that does neither has no channel: blank, dark, and pressing it does nothing. */
+void otc_ui_set_key_profile(otc_ui_t *ui, uint8_t key, uint8_t channel, bool talk, bool listen);
 
 /* The base switched talk keys off ("all talk off"; bit n = key n+1): close them, buzz, and
  * say so. */

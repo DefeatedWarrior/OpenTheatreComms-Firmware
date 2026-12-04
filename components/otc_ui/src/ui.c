@@ -35,11 +35,12 @@ void otc_ui_notice(otc_ui_t *ui, const char *text)
     notice(ui, text);
 }
 
-/* Keys follow their mode settings. */
+/* Keys follow their mode settings; a key its profile does not let talk is off. */
 static void sync_modes(otc_ui_t *ui)
 {
     for (int k = 0; k < OTC_UI_KEYS; k++) {
-        otc_key_mode_t m = (otc_key_mode_t)ui->set.value[OTC_UI_SET_MODE1 + k];
+        otc_key_mode_t m = (ui->talk_keys & (1u << k)) ? (otc_key_mode_t)ui->set.value[OTC_UI_SET_MODE1 + k]
+                                                       : OTC_KEY_OFF;
         if (ui->keys[k].mode != m) {
             otc_key_set_mode(&ui->keys[k], m);
         }
@@ -59,6 +60,7 @@ void otc_ui_init(otc_ui_t *ui, const otc_ui_settings_t *set, const char *version
         snprintf(ui->label[k], sizeof ui->label[k], "CH %u", (unsigned)(k + 1));
     }
     snprintf(ui->version, sizeof ui->version, "%s", version ? version : "");
+    ui->talk_keys = ui->listen_keys = (uint8_t)((1u << OTC_UI_KEYS) - 1u);
     ui->selected[0] = 0;
     ui->selected[1] = 2;
     ui->level_key = -1;
@@ -76,6 +78,27 @@ void otc_ui_set_key_label(otc_ui_t *ui, uint8_t key, const char *label)
     if (key < OTC_UI_KEYS && label) {
         snprintf(ui->label[key], sizeof ui->label[key], "%s", label);
     }
+}
+
+void otc_ui_set_key_profile(otc_ui_t *ui, uint8_t key, uint8_t channel, bool talk, bool listen)
+{
+    if (key >= OTC_UI_KEYS) {
+        return;
+    }
+    uint8_t bit = (uint8_t)(1u << key), other = (uint8_t)(key ^ 1u);
+    ui->talk_keys = (uint8_t)(talk ? ui->talk_keys | bit : ui->talk_keys & ~bit);
+    ui->listen_keys = (uint8_t)(listen ? ui->listen_keys | bit : ui->listen_keys & ~bit);
+    if (talk || listen) {
+        snprintf(ui->label[key], sizeof ui->label[key], "CH %u", (unsigned)(channel & 0x0fu) + 1u);
+    } else {
+        ui->label[key][0] = '\0'; /* no channel */
+    }
+    /* A dial set to a key that no longer listens moves to the other key of its pair, if that
+     * one does. */
+    if (!listen && ui->selected[key / 2] == key && (ui->listen_keys & (1u << other))) {
+        ui->selected[key / 2] = other;
+    }
+    sync_modes(ui); /* a key that may no longer talk closes now */
 }
 
 void otc_ui_set_value(otc_ui_t *ui, otc_ui_setting_t which, int32_t value)
@@ -184,10 +207,10 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
     bool back = in->back && !was->back, func = in->func && !was->func;
     switch (ui->screen) {
     case OTC_UI_HOME:
-        /* Each dial sets the level of its pair's last-used key. */
+        /* Each dial sets the level of its pair's last-used key, if that key listens. */
         for (int d = 0; d < 2 && !in->menu; d++) {
-            if (in->dial[d]) {
-                uint8_t key = ui->selected[d];
+            uint8_t key = ui->selected[d];
+            if (in->dial[d] && (ui->listen_keys & (1u << key))) {
                 changed |= nudge(ui, OTC_UI_SET_LEVEL1 + key, in->dial[d]);
                 ui->level_key = (int8_t)key;
                 ui->level_shown_until = now + OTC_UI_OVERLAY_MS;
@@ -355,8 +378,15 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
     sync_modes(ui);
     for (int k = 0; k < OTC_UI_KEYS; k++) {
         otc_key_update(&ui->keys[k], &ui->timing, in->key[k], now_ms);
+        uint8_t bit = (uint8_t)(1u << k);
         if (in->key[k] && !was.key[k]) {
-            ui->selected[k / 2] = (uint8_t)k;
+            if (ui->listen_keys & bit) {
+                ui->selected[k / 2] = (uint8_t)k; /* a key with no level to set is passed by */
+            }
+            if ((ui->listen_keys & bit) && !(ui->talk_keys & bit) &&
+                ui->set.value[OTC_UI_SET_MODE1 + k] != OTC_KEY_OFF) {
+                notice(ui, "Listen only");
+            }
         }
         out->talk_mask |= (uint8_t)(otc_key_talk(&ui->keys[k]) << k);
         out->call_mask |= (uint8_t)(otc_key_call(&ui->keys[k]) << k);

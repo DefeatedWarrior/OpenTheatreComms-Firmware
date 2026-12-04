@@ -651,6 +651,96 @@ static void test_setup_screen(void)
     }
 }
 
+/* Lit pixels in key k's level bar (ui_draw.c's tile layout). */
+static int level_bar(const otc_fb_t *fb, int k)
+{
+    int x = (k / 2) * (OTC_FB_WIDTH / 2) + 1, y = 10 + (k % 2) * 23;
+    return lit(fb, x + 4, y + 12, OTC_FB_WIDTH / 2 - 2 - 8, 7);
+}
+
+/* Key profiles from the base: key 1 on CH 5, key 2 with no channel, key 3 talk only on CH 3,
+ * key 4 listen only on CH 16. */
+static void test_key_profiles(void)
+{
+    start();
+    CHECK(strcmp(ui.label[0], "CH 1") == 0 && strcmp(ui.label[3], "CH 4") == 0);
+    CHECK_EQ(ui.selected[1], 2);
+    otc_ui_set_key_profile(&ui, 0, 4, true, true);
+    otc_ui_set_key_profile(&ui, 1, 8, false, false);
+    otc_ui_set_key_profile(&ui, 2, 2, true, false);
+    otc_ui_set_key_profile(&ui, 3, 15, false, true);
+    otc_ui_set_key_profile(&ui, 9, 0, false, false); /* no such key: ignored */
+    CHECK(strcmp(ui.label[0], "CH 5") == 0);
+    CHECK(strcmp(ui.label[1], "") == 0);
+    CHECK(strcmp(ui.label[2], "CH 3") == 0);
+    CHECK(strcmp(ui.label[3], "CH 16") == 0);
+    CHECK_EQ(ui.selected[1], 3); /* key 3 has no level: the right dial moved to key 4 */
+    turn(1, 2);
+    CHECK_EQ(ui.set.value[OTC_UI_SET_LEVEL4], 12);
+
+    /* Lights: ready on the keys that talk, nothing on the others until someone talks there. */
+    st.activity = 0x8;
+    run(OTC_UI_TICK_MS);
+    CHECK(out.led[OTC_UI_LED_KEY1].r > 0 && out.led[OTC_UI_LED_KEY1].g > 0); /* dim white */
+    CHECK_EQ(out.led[OTC_UI_LED_KEY2].r + out.led[OTC_UI_LED_KEY2].g + out.led[OTC_UI_LED_KEY2].b, 0);
+    CHECK(out.led[OTC_UI_LED_KEY3].r > 0 && out.led[OTC_UI_LED_KEY3].g > 0);
+    CHECK(out.led[OTC_UI_LED_KEY4].g > 0 && out.led[OTC_UI_LED_KEY4].r == 0); /* green: someone on CH 16 */
+    st.activity = 0;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(out.led[OTC_UI_LED_KEY4].r + out.led[OTC_UI_LED_KEY4].g + out.led[OTC_UI_LED_KEY4].b, 0);
+
+    /* Tiles: a level bar only on the keys that listen. */
+    otc_fb_t fb;
+    otc_ui_draw(&ui, &fb);
+    CHECK(level_bar(&fb, 0) > 0);
+    CHECK_EQ(level_bar(&fb, 1), 0);
+    CHECK_EQ(level_bar(&fb, 2), 0);
+    CHECK(level_bar(&fb, 3) > 0);
+    dump("key 1 on CH 5, key 2 unused, key 3 talk only, key 4 listen only");
+
+    /* Key 3 talks, and leaves the right dial on key 4. */
+    tap(&in.key[2]);
+    CHECK_EQ(out.talk_mask, 0x4);
+    CHECK_EQ(ui.selected[1], 3);
+    run(1000);
+    tap(&in.key[2]);
+    run(1000);
+    CHECK_EQ(out.talk_mask, 0);
+
+    /* Key 4 listens only: no talk, no call, a notice. */
+    tap(&in.key[3]);
+    CHECK_EQ(out.talk_mask, 0);
+    CHECK(strcmp(ui.notice, "Listen only") == 0);
+    tap(&in.key[3]);
+    CHECK_EQ(out.call_mask, 0);
+    CHECK_EQ(out.talk_mask, 0);
+    dump("key 4 pressed: listen only");
+
+    /* Key 2 has no channel: nothing at all, and the left dial stays on key 1. */
+    run(OTC_UI_NOTICE_MS + 500);
+    tap(&in.key[1]);
+    CHECK_EQ(out.talk_mask, 0);
+    CHECK(!(ui.notice_until > now));
+    CHECK_EQ(ui.selected[0], 0);
+
+    /* A key that loses its talk while open closes. */
+    run(1000);
+    tap(&in.key[0]);
+    CHECK_EQ(out.talk_mask, 0x1);
+    otc_ui_set_key_profile(&ui, 0, 4, false, true);
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(out.talk_mask, 0);
+
+    /* Back to the default. */
+    for (uint8_t k = 0; k < OTC_UI_KEYS; k++) {
+        otc_ui_set_key_profile(&ui, k, k, true, true);
+    }
+    CHECK(strcmp(ui.label[1], "CH 2") == 0);
+    run(1000);
+    tap(&in.key[3]);
+    CHECK_EQ(out.talk_mask, 0x8);
+}
+
 int main(void)
 {
     test_dials_follow_last_key();
@@ -669,5 +759,6 @@ int main(void)
     test_pair_menu();
     test_pair_screens();
     test_setup_screen();
+    test_key_profiles();
     return TEST_RESULT();
 }
