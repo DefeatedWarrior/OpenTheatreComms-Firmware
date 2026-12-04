@@ -274,16 +274,22 @@ Little-endian.
 entries (at most 12, one per slot), frame counter (4). Up: the frame whose uplinks these are. Down: the frame whose
 downlink slots are to carry them, the next one.
 
-**Up entry** (base to server, one per uplink heard), 6 bytes then the audio: pack ID; talk keys (bits 0–3) and Reply
-(bit 4); keys calling (bits 0–3); battery % (bits 0–6) and charging (bit 7); signal strength (dBm, signed); audio
-length (0 to 60); the Opus frame as the pack sent it.
+**Up entry** (base to server, one per uplink heard), 8 bytes then the audio: pack ID; talk keys (bits 0–3), Reply
+(bit 4) and levels known (bit 5); keys calling (bits 0–3); battery % (bits 0–6) and charging (bit 7); signal strength
+(dBm, signed); listen levels of keys 1 and 2 (low and high four bits), then of keys 3 and 4; audio length (0 to 60);
+the Opus frame as the pack sent it. The levels are the pack's latest LEVELS message; until it has sent one since
+joining, "levels known" is clear and the server keeps what it had.
 
-**Down entry** (server to base, one per pack), 6 bytes then the audio: pack ID; flags (bit 0: someone is calling
+**Down entry** (server to base, one per pack), 10 bytes then the audio: pack ID; flags (bit 0: someone is calling
 it); activity (bits 0–3: someone is talking on that key's channel); caller's pack ID (0 none); keys to flash for the
-call (bits 0–3); audio length (0 to 60, 0 for silence); that pack's mix as one Opus frame.
+call (bits 0–3); the pack talking on each key's channel (4 bytes, key 1 first, 0 nobody: whoever started first, never
+the pack itself); audio length (0 to 60, 0 for silence); that pack's mix as one Opus frame. The base sends the talkers
+on to the pack as a TALKERS message whenever they change.
 
-A full datagram is 804 bytes, inside any network's MTU. The server mixes a frame as soon as every base heard from in
+What changes rarely travels as state in every datagram rather than as messages, so a lost datagram costs nothing
+the next one does not put right, and nothing needs acknowledging. A full datagram is 852 bytes, inside any
+network's MTU. The server mixes a frame as soon as every base heard from in
 the last second has sent its Up for it, or 6 ms after the first arrived; an Up later than that is counted as late
-and dropped. Control messages (names, levels, key profiles) are not carried yet. Tests: `server/wire` (round trips,
+and dropped. Names and key profiles are not carried yet. Tests: `server/wire` (round trips,
 truncation, fuzzing) and `server/serve` (a simulated base against the real server on the loopback).
 

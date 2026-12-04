@@ -372,7 +372,9 @@ addresses, and the netlist confirms them.
   TCP: a late frame is worth nothing, and nothing is resent, as on air. The server waits up to 6 ms for every live
   base so that bases in one show are mixed together; with the 2 ms mix gap and the next frame's downlink slots
   that keeps a mix inside the 20 ms it has. Reply goes to the pack that last called; a call shows for 0.5 s after
-  the double-tap so a lost downlink does not hide it. Control messages over the wire come with the configuration.
+  the double-tap so a lost downlink does not hide it. Listen levels (up) and talkers (down) ride in every datagram as
+  state rather than as acknowledged messages: 6 bytes a pack, and a lost datagram is put right by the next one.
+  Names and key profiles come with the configuration.
 
 ## 4. Waiting on Will
 

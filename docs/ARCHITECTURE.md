@@ -274,12 +274,13 @@ Apple-silicon Mac, so encoding twelve listeners' mixes takes under 2 ms of each 
 The server runs (`server/cmd/otc-server`): `server/serve` takes one Up datagram per base per frame
 (`server/wire`, PROTOCOL.md "Base and server"), waits until every live base has reported or 6 ms have passed, and
 hands the frame to `server/engine`, which decodes each uplink, mixes each pack's mix-minus from its key profile
-(default: key n on channel n-1, talk and listen) and listen levels, carries calls (shown 0.5 s), activity and Reply,
+(default: key n on channel n-1, talk and listen) and the listen levels the pack's dials set (carried up in every
+datagram), carries calls (shown 0.5 s), activity, who is talking on each key (carried down) and Reply,
 conceals a lost talker for up to 3 frames, forgets a pack silent for 5 s, and encodes each mix. The Down datagram goes
 back at once, for the next frame's downlink. 12 packs with 4 talking take 1.2 ms a frame on a Mac. Each pack's loss,
 battery and signal are logged every 10 s for walk tests. `server/sim` (`cmd/otc-sim`) is a base with simulated packs;
-`serve_test` runs it against the real server on the loopback at 0 and 10 % loss. Planned: control messages over the
-wire (names, levels, key profiles), configuration and web page, main and standby instances, programme feed.
+`serve_test` runs it against the real server on the loopback at 0 and 10 % loss. Planned: names and key profiles
+over the wire, configuration and web page, main and standby instances, programme feed.
 
 ## Where the code is
 

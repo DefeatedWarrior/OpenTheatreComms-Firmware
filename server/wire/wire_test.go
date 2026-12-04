@@ -19,7 +19,8 @@ func TestLimitsMatchTheAir(t *testing.T) {
 func TestUpRoundTrip(t *testing.T) {
 	h := Header{NetID: 0x1234, CellID: 3, Frame: 0xfffffff0}
 	ups := []Up{
-		{PackID: 1, Keys: 0x5, Calls: 0x1, Battery: 87, Charging: true, RSSI: -71, Audio: []byte{1, 2, 3}},
+		{PackID: 1, Keys: 0x5, Calls: 0x1, Battery: 87, Charging: true, RSSI: -71, Levels: [4]uint8{0, 15, 7, 9},
+			LevelsKnown: true, Audio: []byte{1, 2, 3}},
 		{PackID: 254, Reply: true, Battery: 0, RSSI: 5},
 		{PackID: 7, Keys: 0xF, Battery: 100, RSSI: -128, Audio: bytes.Repeat([]byte{0xAA}, MaxAudio)},
 	}
@@ -37,7 +38,8 @@ func TestUpRoundTrip(t *testing.T) {
 	for i := range ups {
 		w, g := ups[i], got[i]
 		if w.PackID != g.PackID || w.Keys != g.Keys || w.Reply != g.Reply || w.Calls != g.Calls ||
-			w.Battery != g.Battery || w.Charging != g.Charging || w.RSSI != g.RSSI || !bytes.Equal(w.Audio, g.Audio) {
+			w.Battery != g.Battery || w.Charging != g.Charging || w.RSSI != g.RSSI || w.Levels != g.Levels || w.LevelsKnown != g.LevelsKnown ||
+			!bytes.Equal(w.Audio, g.Audio) {
 			t.Errorf("entry %d: %+v, want %+v", i, g, w)
 		}
 	}
@@ -46,7 +48,8 @@ func TestUpRoundTrip(t *testing.T) {
 func TestDownRoundTrip(t *testing.T) {
 	h := Header{NetID: 9, CellID: 1, Frame: 42}
 	downs := []Down{
-		{PackID: 2, Call: true, CallerID: 5, CallKeys: 0x2, Activity: 0x3, Audio: []byte{9, 8}},
+		{PackID: 2, Call: true, CallerID: 5, CallKeys: 0x2, Activity: 0x3, Talkers: [4]uint8{5, 0, 254, 1},
+			Audio: []byte{9, 8}},
 		{PackID: 5},
 	}
 	b, err := AppendDown(nil, h, downs)
@@ -57,7 +60,8 @@ func TestDownRoundTrip(t *testing.T) {
 	if err != nil || gh.Type != TypeDown || gh.Frame != 42 || len(got) != 2 {
 		t.Fatalf("%+v %d %v", gh, len(got), err)
 	}
-	if g := got[0]; !g.Call || g.CallerID != 5 || g.CallKeys != 2 || g.Activity != 3 || !bytes.Equal(g.Audio, []byte{9, 8}) {
+	if g := got[0]; !g.Call || g.CallerID != 5 || g.CallKeys != 2 || g.Activity != 3 || g.Talkers != [4]uint8{5, 0, 254, 1} ||
+		!bytes.Equal(g.Audio, []byte{9, 8}) {
 		t.Errorf("%+v", g)
 	}
 	if got[1].Audio != nil || got[1].Call {
@@ -71,6 +75,9 @@ func TestRefuses(t *testing.T) {
 	}
 	if _, err := AppendUp(nil, Header{}, []Up{{PackID: 1, Audio: make([]byte, MaxAudio+1)}}); err == nil {
 		t.Error("oversized audio encoded")
+	}
+	if _, err := AppendUp(nil, Header{}, []Up{{PackID: 1, Levels: [4]uint8{16}}}); err == nil {
+		t.Error("level 16 encoded")
 	}
 	good, _ := AppendUp(nil, Header{Frame: 1}, []Up{{PackID: 1, Audio: []byte{1, 2}}})
 	if _, _, err := ParseDown(good, nil); err == nil {

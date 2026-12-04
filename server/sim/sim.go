@@ -197,7 +197,8 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		who := talker(n, len(packs), cfg.TalkFrames)
 		ups := make([]wire.Up, 0, len(packs))
 		for i, p := range packs {
-			u := wire.Up{PackID: p.id, Battery: uint8(90 - i), RSSI: int8(-55 - 3*i)}
+			u := wire.Up{PackID: p.id, Battery: uint8(90 - i), RSSI: int8(-55 - 3*i),
+				Levels: [4]uint8{10, 10, 10, 10}, LevelsKnown: true}
 			if i == who {
 				u.Keys = p.key
 				for s := range pcm {

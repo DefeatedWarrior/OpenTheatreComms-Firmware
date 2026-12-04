@@ -112,11 +112,24 @@ func TestMixMinusAndActivity(t *testing.T) {
 			t.Fatalf("frame %d: pack 1 hears itself", n)
 		}
 	}
-	if d := find(downs, 2); d.Activity != 0x1 {
-		t.Errorf("pack 2 activity %x, want 1", d.Activity)
+	if d := find(downs, 2); d.Activity != 0x1 || d.Talkers != [4]uint8{1, 0, 0, 0} {
+		t.Errorf("pack 2 activity %x talkers %v, want 1 and pack 1 on key 1", d.Activity, d.Talkers)
+	}
+	if d := find(downs, 1); d.Talkers != [4]uint8{} {
+		t.Errorf("pack 1 talkers %v: it is not told about itself", d.Talkers)
 	}
 	if d := find(downs, 1); d.Activity != 0 {
 		t.Errorf("pack 1 activity %x: its own talking should not light it", d.Activity)
+	}
+	// Pack 3 starts on the same channel later: pack 2 still sees pack 1, who started first.
+	for n := uint32(20); n < 25; n++ {
+		downs = run(t, e, n, a.up(0x1, true), b.up(0, false), c.up(0x1, true))
+	}
+	if d := find(downs, 2); d.Talkers[0] != 1 {
+		t.Errorf("pack 2 sees pack %d on key 1, want pack 1 who started first", d.Talkers[0])
+	}
+	if d := find(downs, 1); d.Talkers[0] != 3 {
+		t.Errorf("pack 1 sees pack %d on key 1, want pack 3", d.Talkers[0])
 	}
 }
 
@@ -126,19 +139,26 @@ func TestLevelsAndChannels(t *testing.T) {
 	defer e.Close()
 	a, b := newTalker(t, 1, 440), newTalker(t, 2, 660)
 	run(t, e, 0, a.up(0, false), b.up(0, false))
-	e.SetLevels(PackKey{1, 2}, [Keys]uint8{0, 10, 10, 10})
+	quiet := b.up(0, false)
+	quiet.Levels, quiet.LevelsKnown = [4]uint8{0, 10, 10, 10}, true
 	for n := uint32(1); n < 10; n++ {
-		if d := find(run(t, e, n, a.up(0x1, true), b.up(0, false)), 2); d.Audio != nil {
+		if d := find(run(t, e, n, a.up(0x1, true), quiet), 2); d.Audio != nil {
 			t.Fatalf("frame %d: heard with its level at 0", n)
 		}
+	}
+	// Levels the base does not know yet leave the last ones in force.
+	unknown := b.up(0, false)
+	if d := find(run(t, e, 10, a.up(0x1, true), unknown), 2); d.Audio != nil {
+		t.Fatal("unknown levels were taken as zeros, then as something else")
 	}
 	p := DefaultProfile
 	p[1] = KeyProfile{Channel: 9, Talk: true, Listen: true}
 	e.SetProfile(PackKey{1, 2}, p)
-	e.SetLevels(PackKey{1, 2}, [Keys]uint8{10, 10, 10, 10})
+	loud := b.up(0, false)
+	loud.Levels, loud.LevelsKnown = [4]uint8{10, 10, 10, 10}, true
 	// Pack 1 talks on key 2 = channel 1, which pack 2 no longer listens to.
-	for n := uint32(10); n < 20; n++ {
-		if d := find(run(t, e, n, a.up(0x2, true), b.up(0, false)), 2); d.Audio != nil || d.Activity != 0 {
+	for n := uint32(11); n < 20; n++ {
+		if d := find(run(t, e, n, a.up(0x2, true), loud), 2); d.Audio != nil || d.Activity != 0 {
 			t.Fatalf("frame %d: heard a channel it does not listen to", n)
 		}
 	}

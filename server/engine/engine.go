@@ -69,9 +69,10 @@ type pack struct {
 	keys       uint8 // talk keys this frame (or the last heard, when concealing)
 	reply      bool
 	calls      uint8
-	talking    bool  // had audio in the last frame heard
-	concealed  int   // frames in a row filled in
-	lastCaller uint8 // index of the pack that last called this one, 0 none
+	talking    bool   // had audio in the last frame heard
+	talkSince  uint32 // the frame its keys opened, for "who started first"
+	concealed  int    // frames in a row filled in
+	lastCaller uint8  // index of the pack that last called this one, 0 none
 	call       wireCall
 	stats      Stats
 
@@ -107,17 +108,11 @@ func New(cfg opus.Config) *Engine {
 	return &Engine{cfg: cfg, packs: map[PackKey]*pack{}}
 }
 
-// SetProfile and SetLevels change a pack's keys and listen levels (from the configuration, or
-// the pack's own LEVELS message). Unknown packs are remembered when first heard.
+// SetProfile changes a pack's keys (from the configuration). A pack's listen levels come with
+// its uplinks (wire.Up.Levels), set by its own dials.
 func (e *Engine) SetProfile(k PackKey, p Profile) {
 	if pk := e.packs[k]; pk != nil {
 		pk.profile = p
-	}
-}
-
-func (e *Engine) SetLevels(k PackKey, levels [Keys]uint8) {
-	if pk := e.packs[k]; pk != nil {
-		pk.levels = levels
 	}
 }
 
@@ -220,7 +215,13 @@ func (e *Engine) Frame(n uint32, cells map[uint8][]wire.Up) (map[uint8][]wire.Do
 				}
 			}
 			p.lastHeard = n
+			if u.Keys != 0 && p.keys == 0 {
+				p.talkSince = n
+			}
 			p.keys, p.reply, p.calls = u.Keys, u.Reply, u.Calls
+			if u.LevelsKnown {
+				p.levels = u.Levels
+			}
 			p.stats.Heard++
 			p.stats.Battery, p.stats.RSSI = u.Battery, u.RSSI
 			p.concealed = 0
@@ -306,6 +307,22 @@ func (e *Engine) Frame(n uint32, cells map[uint8][]wire.Up) (map[uint8][]wire.Do
 		}
 		heard, active := l.Mix(e.sources, p.mixed[:])
 		d := wire.Down{PackID: p.key.ID, Activity: p.keysOn(active)}
+		// Who is talking on each of its keys' channels: whoever started first, never itself.
+		for k := 0; k < Keys; k++ {
+			if !p.profile[k].Listen {
+				continue
+			}
+			var first *pack
+			for i, sp := range e.srcPack {
+				if sp != p && e.sources[i].TalkChannels&(1<<p.profile[k].Channel) != 0 &&
+					(first == nil || int32(sp.talkSince-first.talkSince) < 0) {
+					first = sp
+				}
+			}
+			if first != nil {
+				d.Talkers[k] = first.key.ID
+			}
+		}
 		if int32(p.call.until-n) > 0 {
 			d.Call, d.CallerID, d.CallKeys = true, p.call.from, p.call.keys
 		}
