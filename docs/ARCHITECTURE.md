@@ -282,8 +282,13 @@ battery and signal are logged every 10 s for walk tests. `server/sim` (`cmd/otc-
 `serve_test` runs it against the real server on the loopback at 0 and 10 % loss. `server/web` is the web page: the
 network loop publishes a snapshot five times a second (`Server.Status`), so the page never touches the engine; the
 page polls `/api/status` and shows each pack's permanent ID (from its base's Roster datagram), keys, levels, voice
-meter, battery, signal and loss, and the mix time (last and longest in the last second). Planned: names
-and key profiles over the wire, configuration on the page, main and standby instances, programme feed.
+meter, battery, signal and loss, and the mix time (last and longest in the last second). The page also sets each
+pack's name and key profile (`POST /api/pack`), keyed by permanent ID because pack IDs change at each join:
+`Server.Configure` hands the change to the network goroutine, which applies it between frames, writes the whole set to
+the `-config` JSON file (a temporary file, then a rename, so a crash never leaves half a file), and applies it again
+to whichever pack ID each Roster maps that permanent ID to. Names go to the bases in a Config datagram once a second.
+No base firmware speaks this protocol yet (see Base station firmware); `otc-sim` stands in for one. Planned: key
+profiles on to the packs' screens, main and standby instances, programme feed.
 
 ## Where the code is
 
@@ -301,7 +306,7 @@ and key profiles over the wire, configuration on the page, main and standby inst
 | `components/otc_bringup/` | Test runner and shared radio tests | Runs on a bare ESP32-S3 |
 | `boot/pwr_hold/` | Bootloader hook that raises PWR_HOLD | Built |
 | `bringup/beltpack_test/`, `bringup/base_test/` | Board test apps | Built; `beltpack_test` runs on a bare ESP32-S3 |
-| `server/` | Go mixer server: protocol, mixer, Opus, base datagrams, the frame engine, the network loop, a simulated base | Tested against the C vectors, fuzzed, end to end on the loopback |
+| `server/` | Go mixer server: protocol, mixer, Opus, base datagrams, the frame engine, the network loop, a simulated base, the web page with pack set-up | Tested against the C vectors, fuzzed, end to end on the loopback; the page tried in a browser against the simulated base |
 | `beltpack/` | Beltpack firmware: audio, radio task, UI, settings, setup mode, pairing, power, console | Runs on the pack: audio, UI, setup mode, and the radio task against the virtual base (pairing included). The radio task on the LR2021 against another board is still to be measured (milestone 2) |
 | `tools/host_test.sh` | Builds and runs every Mac test | |
 

@@ -375,6 +375,12 @@ addresses, and the netlist confirms them.
   the double-tap so a lost downlink does not hide it. Listen levels (up) and talkers (down) ride in every datagram as
   state rather than as acknowledged messages: 6 bytes a pack, and a lost datagram is put right by the next one.
   Names and key profiles come with the configuration.
+- **2026-12-04. Pack set-up lives on the server, keyed by permanent ID.** A pack's name and key profile are set on
+  the server's page and kept in one JSON file there, under the pack's MAC address: pack IDs are handed out afresh at
+  every join, and a show's set-up belongs with the show rather than spread over the packs. The server applies a
+  profile in its own mix at once, so there is nothing to acknowledge; names reach the packs through their base, sent
+  whole once a second. A spare pack swapped in has another MAC, so it is given the same settings on the page. The web
+  handler never touches the engine: changes go to the network goroutine through a channel and run between frames.
 
 ## 4. Waiting on Will
 

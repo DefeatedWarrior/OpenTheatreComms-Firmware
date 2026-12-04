@@ -120,8 +120,8 @@ again. The threshold is "Switch off when the battery is below" under Advanced in
 
 ## Mixer server
 
-The server mixes for every base that sends it frames. Today it carries audio, calls, Reply and the talk lights;
-configuration and the web page come next. On the Mac or a Linux PC, with Go and libopus installed
+The server mixes for every base that sends it frames: audio, calls, Reply and the talk lights, with each pack's name
+and keys set on its web page. No base firmware talks to it yet; `otc-sim` (below) stands in for a base. On the Mac or a Linux PC, with Go and libopus installed
 (`brew install go opus pkg-config`, or `apt install golang libopus-dev pkg-config`):
 
 ```bash
@@ -136,10 +136,17 @@ It listens on UDP port 4950 and logs each base as it appears. Every 10 s it logs
 (with the loss in %), how many were filled in, battery and signal: for a walk test, walk and read the pack's line.
 
 Its web page is at **http://localhost:8080** (from another computer, the server's address and port 8080; `-http`
-changes it). It shows every pack as a card: its permanent ID, its four talk keys (red while talking) with their
+changes it). It shows every pack as a card: its name (else its number), permanent ID, its four talk keys (red while talking) with their
 listen levels, a meter of its voice, battery (amber under 15 %), signal, and uplinks lost (amber from 2 %); a pack
 not heard for half a second fades. The top line counts bases, packs and talkers, and how long each frame's mix takes
 (it must stay well under 20 ms; the 10 s log lines give the longest too). Below, each base: network, address, frames received, and frames that arrived too late to mix.
+
+**Edit** on a pack's card sets the pack up: the name shown on the pack (up to 12 characters), and for each key its
+channel (1 to 16) and whether it talks and listens there. **Save** applies it at once. The server keeps it in
+`packs.json` in the folder it was started from (`-config` names another file), under the pack's permanent ID, so it
+follows the pack through restarts of the pack, the base or the server. Edit shows once the pack's base has sent its
+roster, within a second of the pack joining. The packs' screens do not show changed channel numbers yet: a key moved to
+channel 5 still reads CH 2 on the pack, though it talks and listens on channel 5.
 
 To try it without boards, in a second terminal:
 
