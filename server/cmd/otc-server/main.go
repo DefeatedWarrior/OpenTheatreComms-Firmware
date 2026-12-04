@@ -38,7 +38,7 @@ func main() {
 	}
 	srv.Deadline, srv.StatsEvery, srv.ConfigPath = *deadline, *stats, *config
 	if err := srv.LoadConfig(); err != nil {
-		log.Fatal(err)
+		log.Printf("pack settings: %v", err) // the show goes on: packs not read mix by the defaults
 	}
 	log.Printf("otc-server: listening on %v (Opus %s)", srv.Addr(), opus.Version())
 	if *page != "" {

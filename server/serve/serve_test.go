@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -121,4 +122,51 @@ func TestConfigure(t *testing.T) {
 		t.Errorf("after a restart: %v %+v", err, again.config)
 	}
 	again.conn.Close()
+}
+
+// A damaged settings file never stops the server: the packs that read cleanly are kept and
+// stored again, the file is moved aside whole, and a file that is not JSON at all leaves none.
+func TestDamagedConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "packs.json")
+	for _, c := range []struct {
+		file string
+		keep []string
+	}{
+		{`{"02:00:00:00:01:01": {"name": "DSM"}, "02:00:00:00:01:02": {"name": "far too long a name"}}`,
+			[]string{"02:00:00:00:01:01"}},
+		{`{"02:00:00:00:01:01": {"name": "DSM"`, nil},
+		{`{"02:00:00:00:01:01": {"keys": [{"Channel": 16}]}}`, nil},
+	} {
+		os.RemoveAll(dir)
+		os.MkdirAll(dir, 0o755)
+		if err := os.WriteFile(path, []byte(c.file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := &Server{ConfigPath: path}
+		if err := s.LoadConfig(); err == nil {
+			t.Errorf("%s: no error", c.file)
+		} else {
+			t.Log(err)
+		}
+		if len(s.config) != len(c.keep) {
+			t.Errorf("%s: kept %v", c.file, s.config)
+		}
+		for _, uid := range c.keep {
+			if _, ok := s.config[uid]; !ok {
+				t.Errorf("%s: lost %s", c.file, uid)
+			}
+		}
+		aside, _ := filepath.Glob(path + ".bad-*")
+		if len(aside) != 1 {
+			t.Fatalf("%s: moved aside as %v", c.file, aside)
+		}
+		if b, _ := os.ReadFile(aside[0]); string(b) != c.file {
+			t.Errorf("%s: the file aside holds %q", c.file, b)
+		}
+		again := &Server{ConfigPath: path}
+		if err := again.LoadConfig(); err != nil || len(again.config) != len(c.keep) {
+			t.Errorf("%s: after a restart: %v %v", c.file, err, again.config)
+		}
+	}
 }

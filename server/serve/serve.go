@@ -187,17 +187,32 @@ func (s *Server) LoadConfig() error {
 	if err != nil {
 		return err
 	}
+	// A damaged file must not stop the show: keep the packs that read cleanly, move the file
+	// aside so nothing is lost, and store the good ones again; the rest mix by the default
+	// profile until set on the page. The error is for the log.
 	cfg := map[string]PackConfig{}
+	var bad error
 	if err := json.Unmarshal(b, &cfg); err != nil {
-		return fmt.Errorf("%s: %w", s.ConfigPath, err)
+		cfg, bad = map[string]PackConfig{}, err
 	}
 	for uid, c := range cfg {
 		if err := c.Check(); err != nil {
-			return fmt.Errorf("%s: pack %s: %w", s.ConfigPath, uid, err)
+			delete(cfg, uid)
+			bad = errors.Join(bad, fmt.Errorf("pack %s: %w", uid, err))
 		}
 	}
 	s.config = cfg
-	return nil
+	if bad == nil {
+		return nil
+	}
+	aside := s.ConfigPath + ".bad-" + time.Now().Format("20060102-150405")
+	if err := os.Rename(s.ConfigPath, aside); err != nil {
+		return fmt.Errorf("%s: %w (and moving it aside: %v)", s.ConfigPath, bad, err)
+	}
+	if err := s.saveConfig(); err != nil {
+		return fmt.Errorf("%s: %w (moved to %s; storing the rest: %v)", s.ConfigPath, bad, aside, err)
+	}
+	return fmt.Errorf("%s: %w (moved to %s; started with the %d packs that read cleanly)", s.ConfigPath, bad, aside, len(cfg))
 }
 
 func (s *Server) saveConfig() error {

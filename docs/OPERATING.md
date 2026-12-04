@@ -144,7 +144,9 @@ not heard for half a second fades. The top line counts bases, packs and talkers,
 **Edit** on a pack's card sets the pack up: the name shown on the pack (up to 12 characters), and for each key its
 channel (1 to 16) and whether it talks and listens there. **Save** applies it at once. The server keeps it in
 `packs.json` in the folder it was started from (`-config` names another file), under the pack's permanent ID, so it
-follows the pack through restarts of the pack, the base or the server. Edit shows once the pack's base has sent its
+follows the pack through restarts of the pack, the base or the server. If the file is damaged (say, edited by hand), the server
+still starts: it logs what was wrong, moves the file aside as `packs.json.bad-<date>-<time>`, and keeps the packs it
+could read; the others mix with their keys on channels 1 to 4 until set again. Edit shows once the pack's base has sent its
 roster, within a second of the pack joining. The packs' screens do not show changed channel numbers yet: a key moved to
 channel 5 still reads CH 2 on the pack, though it talks and listens on channel 5.
 
