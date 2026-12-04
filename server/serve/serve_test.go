@@ -30,7 +30,7 @@ func TestEndToEnd(t *testing.T) {
 		st := srv.Status()
 		eng.Close()
 		if len(st.Bases) != 1 || st.Bases[0].NetID != 7 || len(st.Packs) != 4 || st.Packs[0].Battery != 90 ||
-			st.Packs[3].Levels != [4]uint8{10, 10, 10, 10} {
+			st.Packs[3].Levels != [4]uint8{10, 10, 10, 10} || st.Packs[2].UID != "02:00:00:00:01:03" || st.MixMs <= 0 {
 			t.Errorf("status %+v", st)
 		}
 		if err != nil {

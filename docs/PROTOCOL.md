@@ -270,7 +270,7 @@ Over the show network, a base and the mixer server swap one UDP datagram per cel
 listens on port 4950 by default). Bases keep the frame clock; the server only follows the frame numbers it is sent.
 Little-endian.
 
-**Header, 12 bytes:** magic `0x544F` ("OT"), version 1, type (1 Up, 2 Down), network ID (2), cell ID, number of
+**Header, 12 bytes:** magic `0x544F` ("OT"), version 1, type (1 Up, 2 Down, 3 Roster), network ID (2), cell ID, number of
 entries (at most 12, one per slot), frame counter (4). Up: the frame whose uplinks these are. Down: the frame whose
 downlink slots are to carry them, the next one.
 
@@ -285,6 +285,11 @@ it); activity (bits 0–3: someone is talking on that key's channel); caller's p
 call (bits 0–3); the pack talking on each key's channel (4 bytes, key 1 first, 0 nobody: whoever started first, never
 the pack itself); audio length (0 to 60, 0 for silence); that pack's mix as one Opus frame. The base sends the talkers
 on to the pack as a TALKERS message whenever they change.
+
+**Roster** (type 3, base to server, once a second and whenever a pack joins or leaves): every pack holding a slot,
+7 bytes each: pack ID, then its permanent ID (MAC, 6 bytes). The server keys a pack's name and key profile by its
+permanent ID, since pack IDs are given out afresh at each join. Sent as a whole each time, so a lost one is put right
+by the next.
 
 What changes rarely travels as state in every datagram rather than as messages, so a lost datagram costs nothing
 the next one does not put right, and nothing needs acknowledging. A full datagram is 852 bytes, inside any

@@ -27,8 +27,12 @@ const (
 	MaxEntries = 12 // protocol.MaxSlots: one per slot
 	MaxBytes   = HdrBytes + MaxEntries*(DownEntry+MaxAudio)
 
-	TypeUp   = 1
-	TypeDown = 2
+	TypeUp     = 1
+	TypeDown   = 2
+	TypeRoster = 3 // base to server, once a second and when a pack joins or leaves
+
+	RosterEntry = 1 + UIDBytes
+	UIDBytes    = 6
 )
 
 var ErrBad = errors.New("wire: not a valid datagram")
@@ -81,7 +85,7 @@ func putHeader(b []byte, h Header, n int) {
 // ParseHeader reads a datagram's header and its entry count.
 func ParseHeader(b []byte) (Header, int, error) {
 	if len(b) < HdrBytes || binary.LittleEndian.Uint16(b) != Magic || b[2] != Version ||
-		(b[3] != TypeUp && b[3] != TypeDown) || int(b[7]) > MaxEntries {
+		b[3] < TypeUp || b[3] > TypeRoster || int(b[7]) > MaxEntries {
 		return Header{}, 0, ErrBad
 	}
 	h := Header{Type: b[3], NetID: binary.LittleEndian.Uint16(b[4:]), CellID: b[6],
@@ -204,4 +208,49 @@ func ParseDown(b []byte, downs []Down) (Header, []Down, error) {
 		return h, downs[:0], ErrBad
 	}
 	return h, downs, nil
+}
+
+// Member is one pack holding a slot: its pack ID in this cell and its permanent ID (MAC), so
+// the server can keep a pack's name and key profile however its pack ID changes.
+type Member struct {
+	PackID uint8
+	UID    [UIDBytes]byte
+}
+
+// AppendRoster encodes a Roster datagram: every pack the cell has now.
+func AppendRoster(out []byte, h Header, members []Member) ([]byte, error) {
+	h.Type = TypeRoster
+	if len(members) > MaxEntries {
+		return out, ErrBad
+	}
+	start := len(out)
+	out = append(out, make([]byte, HdrBytes)...)
+	putHeader(out[start:], h, len(members))
+	for _, m := range members {
+		if !packOK(m.PackID) {
+			return out[:start], ErrBad
+		}
+		out = append(out, m.PackID)
+		out = append(out, m.UID[:]...)
+	}
+	return out, nil
+}
+
+// ParseRoster decodes a Roster datagram.
+func ParseRoster(b []byte, members []Member) (Header, []Member, error) {
+	h, n, err := ParseHeader(b)
+	if err != nil || h.Type != TypeRoster || len(b) != HdrBytes+n*RosterEntry {
+		return h, members[:0], ErrBad
+	}
+	members = members[:0]
+	for i := 0; i < n; i++ {
+		p := b[HdrBytes+i*RosterEntry:]
+		if !packOK(p[0]) {
+			return h, members[:0], ErrBad
+		}
+		m := Member{PackID: p[0]}
+		copy(m.UID[:], p[1:RosterEntry])
+		members = append(members, m)
+	}
+	return h, members, nil
 }

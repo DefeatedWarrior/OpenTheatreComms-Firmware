@@ -136,9 +136,10 @@ It listens on UDP port 4950 and logs each base as it appears. Every 10 s it logs
 (with the loss in %), how many were filled in, battery and signal: for a walk test, walk and read the pack's line.
 
 Its web page is at **http://localhost:8080** (from another computer, the server's address and port 8080; `-http`
-changes it). It shows every pack as a card: its four talk keys (red while talking) with their listen levels, a
-meter of its voice, battery (amber under 15 %), signal, and uplinks lost (amber from 2 %); a pack not heard for
-half a second fades. Below, each base: network, address, frames received, and frames that arrived too late to mix.
+changes it). It shows every pack as a card: its permanent ID, its four talk keys (red while talking) with their
+listen levels, a meter of its voice, battery (amber under 15 %), signal, and uplinks lost (amber from 2 %); a pack
+not heard for half a second fades. The top line counts bases, packs and talkers, and how long each frame's mix takes
+(it must stay well under 20 ms; the 10 s log lines give the longest too). Below, each base: network, address, frames received, and frames that arrived too late to mix.
 
 To try it without boards, in a second terminal:
 

@@ -93,6 +93,24 @@ func TestRefuses(t *testing.T) {
 	}
 }
 
+func TestRoster(t *testing.T) {
+	ms := []Member{{PackID: 1, UID: [6]byte{0x84, 0xc7, 0xbb, 0x60, 0x07, 0x4c}}, {PackID: 12}}
+	b, err := AppendRoster(nil, Header{NetID: 3, CellID: 2, Frame: 77}, ms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, got, err := ParseRoster(b, nil)
+	if err != nil || h.Type != TypeRoster || h.CellID != 2 || len(got) != 2 || got[0] != ms[0] || got[1] != ms[1] {
+		t.Fatalf("%+v %+v %v", h, got, err)
+	}
+	if _, _, err := ParseUp(b, nil); err == nil {
+		t.Error("a roster parsed as an Up")
+	}
+	if _, _, err := ParseRoster(b[:len(b)-1], nil); err == nil {
+		t.Error("a short roster parsed")
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	good, _ := AppendUp(nil, Header{Frame: 1}, []Up{{PackID: 1, Keys: 1, Audio: []byte{1, 2}}})
 	f.Add(good)
@@ -103,6 +121,12 @@ func FuzzParse(f *testing.F) {
 			again, err := AppendUp(nil, h, ups)
 			if err != nil || !bytes.Equal(again, b) {
 				t.Fatalf("Up did not round-trip: %v", err)
+			}
+		}
+		if h, ms, err := ParseRoster(b, nil); err == nil {
+			again, err := AppendRoster(nil, h, ms)
+			if err != nil || !bytes.Equal(again, b) {
+				t.Fatalf("Roster did not round-trip: %v", err)
 			}
 		}
 		if h, downs, err := ParseDown(b, nil); err == nil {

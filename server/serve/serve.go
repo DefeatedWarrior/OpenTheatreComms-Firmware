@@ -29,6 +29,7 @@ type base struct {
 	lastSeen time.Time
 	late     uint64
 	frames   uint64
+	roster   map[uint8][wire.UIDBytes]byte // pack ID -> permanent ID, from its latest Roster
 }
 
 type pending struct {
@@ -46,13 +47,22 @@ type BaseStatus struct {
 	LastSeen time.Time
 }
 
+// PackStatus is one pack: the engine's counts and its permanent ID ("" until its base's
+// roster names it).
+type PackStatus struct {
+	engine.Stats
+	UID string
+}
+
 // Snapshot is the show right now, for the web page. Taken by the network loop five times a
 // second, so reading it never touches the engine.
 type Snapshot struct {
-	Time  time.Time
-	Frame uint32
-	Bases []BaseStatus
-	Packs []engine.Stats
+	Time     time.Time
+	Frame    uint32
+	MixMs    float64 // how long the last frame's mix took
+	MixMaxMs float64 // the longest in the last second
+	Bases    []BaseStatus
+	Packs    []PackStatus
 }
 
 // Server mixes for every base that sends to it.
@@ -72,6 +82,11 @@ type Server struct {
 	snapMu   sync.Mutex
 	snap     Snapshot
 	nextSnap time.Time
+
+	// Mix times: the last; the longest this second, and in the second before (shown); the
+	// longest since the last log line.
+	mixLast, mixMax, mixShown, mixMaxLog time.Duration
+	nextMaxReset                         time.Time
 }
 
 // Status is the latest snapshot. Safe from any goroutine.
@@ -82,7 +97,20 @@ func (s *Server) Status() Snapshot {
 }
 
 func (s *Server) takeSnapshot(now time.Time) {
-	snap := Snapshot{Time: now, Frame: s.mixed, Packs: s.eng.Stats()}
+	if now.After(s.nextMaxReset) {
+		s.nextMaxReset = now.Add(time.Second)
+		s.mixShown, s.mixMax = s.mixMax, 0
+	}
+	snap := Snapshot{Time: now, Frame: s.mixed, MixMs: ms(s.mixLast), MixMaxMs: ms(max(s.mixShown, s.mixMax))}
+	for _, st := range s.eng.Stats() {
+		ps := PackStatus{Stats: st}
+		if b := s.bases[st.Pack.Cell]; b != nil {
+			if uid, ok := b.roster[st.Pack.ID]; ok {
+				ps.UID = fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", uid[0], uid[1], uid[2], uid[3], uid[4], uid[5])
+			}
+		}
+		snap.Packs = append(snap.Packs, ps)
+	}
 	for cell, b := range s.bases {
 		addr := ""
 		if b.addr != nil {
@@ -93,9 +121,11 @@ func (s *Server) takeSnapshot(now time.Time) {
 	}
 	sort.Slice(snap.Bases, func(i, j int) bool { return snap.Bases[i].Cell < snap.Bases[j].Cell })
 	s.snapMu.Lock()
+	defer s.snapMu.Unlock()
 	s.snap = snap
-	s.snapMu.Unlock()
 }
+
+func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // New listens on addr ("127.0.0.1:0" for any free port) and mixes with eng.
 func New(addr string, eng *engine.Engine) (*Server, error) {
@@ -120,6 +150,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go func() { <-ctx.Done(); s.conn.SetReadDeadline(time.Now()) }()
 	nextStats := time.Now().Add(s.StatsEvery)
 	var ups []wire.Up
+	var members []wire.Member
 	defer func() { s.takeSnapshot(time.Now()) }() // the last state stays readable
 	for ctx.Err() == nil {
 		wait := time.Now().Add(100 * time.Millisecond)
@@ -140,6 +171,8 @@ func (s *Server) Run(ctx context.Context) error {
 			var h wire.Header
 			if h, ups, err = wire.ParseUp(s.buf[:n], ups); err == nil {
 				s.take(h, ups, from, now)
+			} else if h, members, err = wire.ParseRoster(s.buf[:n], members); err == nil {
+				s.takeRoster(h, members)
 			}
 		}
 		s.flush(now, false)
@@ -182,6 +215,18 @@ func (s *Server) take(h wire.Header, ups []wire.Up, from *net.UDPAddr, now time.
 	p.cells[h.CellID] = cp
 }
 
+// takeRoster: the base's packs now. Only for a base already sending frames.
+func (s *Server) takeRoster(h wire.Header, members []wire.Member) {
+	b := s.bases[h.CellID]
+	if b == nil {
+		return
+	}
+	b.roster = make(map[uint8][wire.UIDBytes]byte, len(members))
+	for _, m := range members {
+		b.roster[m.PackID] = m.UID
+	}
+}
+
 // complete: every base heard from lately has reported for this frame.
 func (s *Server) complete(p *pending, now time.Time) bool {
 	for cell, b := range s.bases {
@@ -218,7 +263,11 @@ func (s *Server) flush(now time.Time, all bool) {
 
 func (s *Server) mix(f uint32, p *pending) {
 	s.mixed, s.started = f, true
+	t0 := time.Now()
 	downs, err := s.eng.Frame(f, p.cells)
+	s.mixLast = time.Since(t0)
+	s.mixMax = max(s.mixMax, s.mixLast)
+	s.mixMaxLog = max(s.mixMaxLog, s.mixLast)
 	if err != nil {
 		s.Logf("mix frame %d: %v", f, err)
 		return
@@ -239,6 +288,8 @@ func (s *Server) mix(f uint32, p *pending) {
 }
 
 func (s *Server) logStats() {
+	s.Logf("mix: last %.2f ms, longest since the last report %.2f ms", ms(s.mixLast), ms(s.mixMaxLog))
+	s.mixMaxLog = 0
 	for cell, b := range s.bases {
 		s.Logf("base cell %d: %d frames, %d late", cell, b.frames, b.late)
 	}

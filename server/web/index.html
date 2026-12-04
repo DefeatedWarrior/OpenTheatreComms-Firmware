@@ -81,6 +81,7 @@ function pack(p, frame) {
   const top = el('div', 'top');
   top.append(el('span', 'name', 'Pack ' + p.Pack.ID), el('span', 'small', 'cell ' + p.Pack.Cell));
   card.append(top);
+  if (p.UID) card.append(el('div', 'small', p.UID));
   const keys = el('div', 'keys');
   for (let k = 0; k < 4; k++) {
     const key = el('div', 'key' + ((p.Keys >> k) & 1 ? ' on' : ''), 'Key ' + (k + 1));
@@ -113,7 +114,8 @@ async function refresh() {
     const talking = packs.filter((p) => p.Keys || p.Reply).length;
     $('summary').textContent = bases.length
       ? bases.length + (bases.length === 1 ? ' base' : ' bases') + ' · ' + packs.length +
-        (packs.length === 1 ? ' pack' : ' packs') + ' · ' + talking + ' talking'
+        (packs.length === 1 ? ' pack' : ' packs') + ' · ' + talking + ' talking · mix ' +
+        s.MixMs.toFixed(1) + ' ms (longest ' + s.MixMaxMs.toFixed(1) + ')'
       : 'No base heard yet';
     const pl = $('packs');
     pl.replaceChildren(...packs.map((p) => pack(p, s.Frame)));

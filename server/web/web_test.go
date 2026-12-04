@@ -16,8 +16,9 @@ import (
 func TestPageAndStatus(t *testing.T) {
 	snap := serve.Snapshot{Time: time.Now(), Frame: 500,
 		Bases: []serve.BaseStatus{{Cell: 1, NetID: 7, Addr: "10.0.0.2:4950", Frames: 500}},
-		Packs: []engine.Stats{{Pack: engine.PackKey{Cell: 1, ID: 3}, Heard: 490, Missing: 10, Battery: 64,
-			RSSI: -71, Keys: 0x2, Levels: [4]uint8{10, 12, 0, 15}, Peak: 9000, LastHeard: 500}}}
+		Packs: []serve.PackStatus{{UID: "84:c7:bb:60:07:4c", Stats: engine.Stats{Pack: engine.PackKey{Cell: 1, ID: 3},
+			Heard: 490, Missing: 10, Battery: 64, RSSI: -71, Keys: 0x2, Levels: [4]uint8{10, 12, 0, 15}, Peak: 9000,
+			LastHeard: 500}}}}
 	ts := httptest.NewServer(Handler(func() serve.Snapshot { return snap }))
 	defer ts.Close()
 
@@ -42,13 +43,14 @@ func TestPageAndStatus(t *testing.T) {
 			Pack   struct{ Cell, ID int }
 			Levels []int // an array, not base64
 			Keys   int
+			UID    string
 		}
 	}
 	if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
 	if got.Frame != 500 || len(got.Packs) != 1 || got.Packs[0].Pack.ID != 3 || got.Packs[0].Keys != 2 ||
-		len(got.Packs[0].Levels) != 4 || got.Packs[0].Levels[3] != 15 {
+		len(got.Packs[0].Levels) != 4 || got.Packs[0].Levels[3] != 15 || got.Packs[0].UID != "84:c7:bb:60:07:4c" {
 		t.Fatalf("status %+v", got)
 	}
 	if r, _ := http.Get(ts.URL + "/nothing"); r.StatusCode != 404 {

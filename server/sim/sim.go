@@ -219,6 +219,16 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			}
 			ups = append(ups, u)
 		}
+		if n%50 == 1 { // the roster once a second, after the first frame has introduced the base
+			members := make([]wire.Member, len(packs))
+			for i, p := range packs {
+				members[i] = wire.Member{PackID: p.id, UID: [wire.UIDBytes]byte{0x02, 0, 0, 0, cfg.Cell, p.id}}
+			}
+			out, _ = wire.AppendRoster(out[:0], wire.Header{NetID: cfg.NetID, CellID: cfg.Cell, Frame: frame + uint32(n)}, members)
+			if _, err := conn.Write(out); err != nil {
+				return Report{}, err
+			}
+		}
 		out, err = wire.AppendUp(out[:0], wire.Header{NetID: cfg.NetID, CellID: cfg.Cell, Frame: frame + uint32(n)}, ups)
 		if err != nil {
 			return Report{}, err
