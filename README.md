@@ -9,6 +9,7 @@
 [![Platform](https://img.shields.io/badge/Platform-ESP32--S3%20%7C%20ESP32--P4%20%7C%20Linux-green.svg)](#-the-three-parts)
 [![Tests](https://github.com/DefeatedWarrior/OpenTheatreComms-Firmware/actions/workflows/tests.yml/badge.svg)](https://github.com/DefeatedWarrior/OpenTheatreComms-Firmware/actions/workflows/tests.yml)
 [![Build](https://github.com/DefeatedWarrior/OpenTheatreComms-Firmware/actions/workflows/build.yml/badge.svg)](https://github.com/DefeatedWarrior/OpenTheatreComms-Firmware/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/DefeatedWarrior/OpenTheatreComms-Firmware?include_prereleases&sort=semver)](https://github.com/DefeatedWarrior/OpenTheatreComms-Firmware/releases)
 [![Status](https://img.shields.io/badge/Status-Bring--up-orange.svg)](#-status)
 
 **Beltpacks · base stations · a mixer server** — everyone on a channel talks and hears at once, hands free, on 917–928 MHz.
