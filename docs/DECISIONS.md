@@ -366,6 +366,14 @@ addresses, and the netlist confirms them.
   on, for a second: Back already leaves setup mode, Function is Reply, and a talk key held at switch-on is too
   easy by accident. A buzz says it worked. It is the same setup mode as Menu > Setup mode.
 
+- **2026-12-04. Base and server: one UDP datagram per cell per frame.** The base forwards the uplinks it heard as they
+  are (the pack's own Opus frame, keys, calls, battery, signal) and gets each pack's downlink back in one datagram
+  for the next frame, so the server needs no clock of its own and a base needs no codec in networked mode. UDP, not
+  TCP: a late frame is worth nothing, and nothing is resent, as on air. The server waits up to 6 ms for every live
+  base so that bases in one show are mixed together; with the 2 ms mix gap and the next frame's downlink slots
+  that keeps a mix inside the 20 ms it has. Reply goes to the pack that last called; a call shows for 0.5 s after
+  the double-tap so a lost downlink does not hide it. Control messages over the wire come with the configuration.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

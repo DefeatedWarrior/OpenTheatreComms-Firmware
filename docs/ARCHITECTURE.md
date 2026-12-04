@@ -269,9 +269,17 @@ of the C mixer (same rules, same limiter, sample for sample: 3 µs per 12-source
 `common/testdata/vectors.txt` and `components/otc_audio/testdata/mix_vectors.txt`, which the C code writes, so the
 two cannot drift apart unnoticed; the packet decoders are also fuzzed. `server/opus` binds the system libopus with
 the firmware wrapper's settings; at complexity 5 with 8 kHz audio and loss recovery an encode takes 0.14 ms on an
-Apple-silicon Mac, so encoding twelve listeners' mixes takes under 2 ms of each frame. Planned:
-one mix per listener per frame, configuration and web page, main and standby instances, programme feed, loss logging
-for walk tests.
+Apple-silicon Mac, so encoding twelve listeners' mixes takes under 2 ms of each frame.
+
+The server runs (`server/cmd/otc-server`): `server/serve` takes one Up datagram per base per frame
+(`server/wire`, PROTOCOL.md "Base and server"), waits until every live base has reported or 6 ms have passed, and
+hands the frame to `server/engine`, which decodes each uplink, mixes each pack's mix-minus from its key profile
+(default: key n on channel n-1, talk and listen) and listen levels, carries calls (shown 0.5 s), activity and Reply,
+conceals a lost talker for up to 3 frames, forgets a pack silent for 5 s, and encodes each mix. The Down datagram goes
+back at once, for the next frame's downlink. 12 packs with 4 talking take 1.2 ms a frame on a Mac. Each pack's loss,
+battery and signal are logged every 10 s for walk tests. `server/sim` (`cmd/otc-sim`) is a base with simulated packs;
+`serve_test` runs it against the real server on the loopback at 0 and 10 % loss. Planned: control messages over the
+wire (names, levels, key profiles), configuration and web page, main and standby instances, programme feed.
 
 ## Where the code is
 
@@ -289,7 +297,7 @@ for walk tests.
 | `components/otc_bringup/` | Test runner and shared radio tests | Runs on a bare ESP32-S3 |
 | `boot/pwr_hold/` | Bootloader hook that raises PWR_HOLD | Built |
 | `bringup/beltpack_test/`, `bringup/base_test/` | Board test apps | Built; `beltpack_test` runs on a bare ESP32-S3 |
-| `server/` | Go mixer server: so far the protocol, mixer and Opus packages | Tested against the C vectors, fuzzed |
+| `server/` | Go mixer server: protocol, mixer, Opus, base datagrams, the frame engine, the network loop, a simulated base | Tested against the C vectors, fuzzed, end to end on the loopback |
 | `beltpack/` | Beltpack firmware: audio, radio task, UI, settings, setup mode, pairing, power, console | Runs on the pack: audio, UI, setup mode, and the radio task against the virtual base (pairing included). The radio task on the LR2021 against another board is still to be measured (milestone 2) |
 | `tools/host_test.sh` | Builds and runs every Mac test | |
 

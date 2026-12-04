@@ -117,3 +117,30 @@ light flashes red. When the cell stays below 3.30 V for 10 seconds the pack says
 or setting just changed, buzzes once and switches itself off, before the cell's own protection would cut it dead.
 It never does this on USB power. Switched on again with a flat cell, it runs about 10 seconds and switches off
 again. The threshold is "Switch off when the battery is below" under Advanced in setup mode (3.00 to 3.60 V).
+
+## Mixer server
+
+The server mixes for every base that sends it frames. Today it carries audio, calls, Reply and the talk lights;
+configuration and the web page come next. On the Mac or a Linux PC, with Go and libopus installed
+(`brew install go opus pkg-config`, or `apt install golang libopus-dev pkg-config`):
+
+```bash
+cd Firmware/server
+```
+
+```bash
+go run ./cmd/otc-server
+```
+
+It listens on UDP port 4950 and logs each base as it appears. Every 10 s it logs each pack's uplinks heard and lost
+(with the loss in %), how many were filled in, battery and signal: for a walk test, walk and read the pack's line.
+
+To try it without boards, in a second terminal:
+
+```bash
+go run ./cmd/otc-sim -packs 6 -seconds 20 -loss 5
+```
+
+a base with six simulated packs, each talking a tone in turn, with 5 % of uplinks lost. The report shows, per pack,
+how many downlinks came back, how much of the others' talking it heard, and that it never heard itself.
+

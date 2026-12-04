@@ -263,3 +263,27 @@ them (for example from the web UI), and the pack takes those as its new levels.
   second. A double-tap leaves the key's talk state as it was before the first tap.
 
 The three times are settings.
+
+## Base and server
+
+Over the show network, a base and the mixer server swap one UDP datagram per cell per frame (`server/wire`; the server
+listens on port 4950 by default). Bases keep the frame clock; the server only follows the frame numbers it is sent.
+Little-endian.
+
+**Header, 12 bytes:** magic `0x544F` ("OT"), version 1, type (1 Up, 2 Down), network ID (2), cell ID, number of
+entries (at most 12, one per slot), frame counter (4). Up: the frame whose uplinks these are. Down: the frame whose
+downlink slots are to carry them, the next one.
+
+**Up entry** (base to server, one per uplink heard), 6 bytes then the audio: pack ID; talk keys (bits 0–3) and Reply
+(bit 4); keys calling (bits 0–3); battery % (bits 0–6) and charging (bit 7); signal strength (dBm, signed); audio
+length (0 to 60); the Opus frame as the pack sent it.
+
+**Down entry** (server to base, one per pack), 6 bytes then the audio: pack ID; flags (bit 0: someone is calling
+it); activity (bits 0–3: someone is talking on that key's channel); caller's pack ID (0 none); keys to flash for the
+call (bits 0–3); audio length (0 to 60, 0 for silence); that pack's mix as one Opus frame.
+
+A full datagram is 804 bytes, inside any network's MTU. The server mixes a frame as soon as every base heard from in
+the last second has sent its Up for it, or 6 ms after the first arrived; an Up later than that is counted as late
+and dropped. Control messages (names, levels, key profiles) are not carried yet. Tests: `server/wire` (round trips,
+truncation, fuzzing) and `server/serve` (a simulated base against the real server on the loopback).
+
