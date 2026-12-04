@@ -486,6 +486,54 @@ static void test_pairing_packets(void)
     CHECK(!otc_downlink_decode(&(otc_downlink_t){0}, buf, OTC_PAIR_DOWN_MAX_BYTES));
 }
 
+/* Key profiles: the default, the exact bytes, and what is refused. Every one of the 256 byte
+ * values either decodes and encodes back to itself or is refused. */
+static void test_key_profile(void)
+{
+    otc_key_profile_t keys[OTC_NUM_KEYS], back[OTC_NUM_KEYS];
+    uint8_t buf[OTC_KEY_PROFILE_BYTES + 1];
+    otc_key_profile_default(keys);
+    CHECK_EQ(otc_key_profile_encode(buf, sizeof buf, keys), OTC_KEY_PROFILE_BYTES);
+    CHECK_EQ(buf[0], 0x30);
+    CHECK_EQ(buf[1], 0x31);
+    CHECK_EQ(buf[2], 0x32);
+    CHECK_EQ(buf[3], 0x33);
+
+    keys[1] = (otc_key_profile_t){.channel = 15, .talk = false, .listen = true}; /* listen only */
+    keys[2] = (otc_key_profile_t){.channel = 4, .talk = true, .listen = false};  /* talk only */
+    keys[3] = (otc_key_profile_t){.channel = 9, .talk = false, .listen = false}; /* no channel */
+    CHECK_EQ(otc_key_profile_encode(buf, OTC_KEY_PROFILE_BYTES, keys), OTC_KEY_PROFILE_BYTES);
+    CHECK_EQ(buf[1], 0x2f);
+    CHECK_EQ(buf[2], 0x14);
+    CHECK_EQ(buf[3], 0x09);
+    CHECK(otc_key_profile_decode(back, buf, OTC_KEY_PROFILE_BYTES));
+    for (int k = 0; k < (int)OTC_NUM_KEYS; k++) {
+        CHECK_EQ(back[k].channel, keys[k].channel);
+        CHECK_EQ(back[k].talk, keys[k].talk);
+        CHECK_EQ(back[k].listen, keys[k].listen);
+    }
+
+    CHECK_EQ(otc_key_profile_encode(buf, OTC_KEY_PROFILE_BYTES - 1, keys), 0); /* no room */
+    keys[0].channel = 16;
+    CHECK_EQ(otc_key_profile_encode(buf, sizeof buf, keys), 0); /* no such channel */
+    CHECK(!otc_key_profile_decode(back, buf, OTC_KEY_PROFILE_BYTES - 1));
+    CHECK(!otc_key_profile_decode(back, buf, OTC_KEY_PROFILE_BYTES + 1));
+    CHECK(!otc_key_profile_decode(back, NULL, OTC_KEY_PROFILE_BYTES));
+
+    for (int v = 0; v < 256; v++) {
+        for (int k = 0; k < (int)OTC_NUM_KEYS; k++) {
+            uint8_t in[OTC_KEY_PROFILE_BYTES] = {0x30, 0x31, 0x32, 0x33}, again[OTC_KEY_PROFILE_BYTES];
+            in[k] = (uint8_t)v;
+            bool ok = otc_key_profile_decode(back, in, sizeof in);
+            CHECK_EQ(ok, (v & 0xc0) == 0);
+            if (ok) {
+                CHECK_EQ(otc_key_profile_encode(again, sizeof again, back), OTC_KEY_PROFILE_BYTES);
+                CHECK(memcmp(again, in, sizeof in) == 0);
+            }
+        }
+    }
+}
+
 int main(void)
 {
     test_uplink();
@@ -497,5 +545,6 @@ int main(void)
     test_rssi();
     test_garbage();
     test_pairing_packets();
+    test_key_profile();
     return TEST_RESULT();
 }

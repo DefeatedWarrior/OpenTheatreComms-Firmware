@@ -235,3 +235,27 @@ pairhello version=0 net_id=9492 nonce=493982355 uid=48289164bcff bytes=300014254
 pairslot nonce=493982355 pack_id=99 slot=9 uid=48289164bcff bytes=48289164bcff9392711d6309
 pairup pack_id=99 seq=38591 pub=9b1c5fa5422f110278fbaaabff7591b2ddd0676e55801270eb39b48d64f0b4da bytes=6063bf969b1c5fa5422f110278fbaaabff7591b2ddd0676e55801270eb39b48d64f0b4da
 pairdown pack_id=99 seq=36803 answer=d8b3aa4c659792834c83642c7fdb364c34435b26dfa0673e32152f592306c67ae51780e5ec2df11eec6beee9da358a4be92f19878d3e2f21 bytes=7863c38fd8b3aa4c659792834c83642c7fdb364c34435b26dfa0673e32152f592306c67ae51780e5ec2df11eec6beee9da358a4be92f19878d3e2f21
+keyprofile talk=15 listen=13 channels=0b0e010b bytes=3b1e313b
+keyprofile talk=15 listen=15 channels=0309070f bytes=3339373f
+keyprofile talk=13 listen=13 channels=0e080705 bytes=3e083735
+keyprofile talk=15 listen=7 channels=08080b09 bytes=38383b19
+keyprofile talk=7 listen=15 channels=0e040107 bytes=3e343127
+keyprofile talk=9 listen=15 channels=0b08040c bytes=3b28243c
+keyprofile talk=13 listen=15 channels=0b000003 bytes=3b203033
+keyprofile talk=15 listen=13 channels=0a090208 bytes=3a193238
+keyprofile talk=15 listen=15 channels=050d0408 bytes=353d3438
+keyprofile talk=7 listen=6 channels=060a040d bytes=163a340d
+keyprofile talk=12 listen=15 channels=0c0c0e05 bytes=2c2c3e35
+keyprofile talk=12 listen=12 channels=000d0c0b bytes=000d3c3b
+keyprofile talk=15 listen=11 channels=000b0c0c bytes=303b1c3c
+keyprofile talk=2 listen=7 channels=06010902 bytes=26312902
+keyprofile talk=4 listen=3 channels=010b0f0b bytes=212b1f0b
+keyprofile talk=15 listen=5 channels=0a060b03 bytes=3a163b13
+keyprofilebad bytes=3e351a0d05
+keyprofilebad bytes=377c3d14
+keyprofilebad bytes=088f1c11
+keyprofilebad bytes=-
+keyprofilebad bytes=082f1491
+keyprofilebad bytes=163c02b8
+keyprofilebad bytes=0a382d2e21
+keyprofilebad bytes=2e37b12c

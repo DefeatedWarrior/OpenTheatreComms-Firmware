@@ -92,6 +92,21 @@ typedef enum {
 
 #define OTC_NAME_MAX_BYTES 12 /* a pack's name in a NAME message */
 
+/* Key profile: what each talk key does, the payload of a KEY_PROFILE message. The server's
+ * Config datagram carries the same bytes, so a base passes them on as they come. One byte
+ * per key, key 1 first: the channel (0..15) in bits 0-3, talks on it (bit 4), listens to it
+ * (bit 5); bits 6-7 are zero. A key that neither talks nor listens has no channel. */
+#define OTC_KEY_PROFILE_BYTES OTC_NUM_KEYS
+#define OTC_KEY_PROFILE_CHANNEL 0x0fu
+#define OTC_KEY_PROFILE_TALK 0x10u
+#define OTC_KEY_PROFILE_LISTEN 0x20u
+#define OTC_CHANNELS 16u
+typedef struct {
+    uint8_t channel; /* 0..15, shown as 1..16 */
+    bool talk;
+    bool listen;
+} otc_key_profile_t;
+
 /* A control block: on the wire it is [length][type][payload], where length counts type + payload. */
 typedef struct {
     uint8_t type;
@@ -244,6 +259,13 @@ size_t otc_join_ack_encode(uint8_t *out, size_t cap, const otc_join_ack_t *a,
 bool otc_join_ack_decode(otc_join_ack_t *a, const uint8_t *in, size_t len);
 bool otc_join_ack_verify(const uint8_t *in, size_t len, const uint8_t key[OTC_KEY_BYTES],
                          uint32_t nonce);
+
+/* Key profiles. Until it is given one, a pack uses the default: key n talks and listens on
+ * channel n-1. Encode refuses a channel over 15; decode refuses any length but
+ * OTC_KEY_PROFILE_BYTES, and bits 6-7 set. */
+void otc_key_profile_default(otc_key_profile_t keys[OTC_NUM_KEYS]);
+size_t otc_key_profile_encode(uint8_t *out, size_t cap, const otc_key_profile_t keys[OTC_NUM_KEYS]);
+bool otc_key_profile_decode(otc_key_profile_t keys[OTC_NUM_KEYS], const uint8_t *in, size_t len);
 
 size_t otc_pair_hello_encode(uint8_t *out, size_t cap, const otc_pair_hello_t *h);
 bool otc_pair_hello_decode(otc_pair_hello_t *h, const uint8_t *in, size_t len);

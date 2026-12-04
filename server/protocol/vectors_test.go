@@ -358,3 +358,57 @@ func TestBeaconSealVectors(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyProfileVectors(t *testing.T) {
+	good := testvec.Load(t, vectors, "keyprofile")
+	if len(good) == 0 {
+		t.Fatal("no keyprofile vectors")
+	}
+	for _, l := range good {
+		var want [NumKeys]KeyProfile
+		ch := l.Hex("channels")
+		talk, listen := l.Int("talk"), l.Int("listen")
+		for k := range want {
+			want[k] = KeyProfile{Channel: ch[k], Talk: talk&(1<<k) != 0, Listen: listen&(1<<k) != 0}
+		}
+		wire := l.Hex("bytes")
+		got, err := AppendKeyProfile(nil, &want)
+		if err != nil || !bytes.Equal(got, wire) {
+			t.Errorf("%v: encode gave %x, %v; C gave %x", l, got, err, wire)
+		}
+		back, err := DecodeKeyProfile(wire)
+		if err != nil || back != want {
+			t.Errorf("%v: decoded %v, %v; want %v", l, back, err, want)
+		}
+	}
+	bad := testvec.Load(t, vectors, "keyprofilebad")
+	if len(bad) == 0 {
+		t.Fatal("no keyprofilebad vectors")
+	}
+	for _, l := range bad {
+		if keys, err := DecodeKeyProfile(l.Hex("bytes")); err == nil {
+			t.Errorf("%v: decoded %v; C refused it", l, keys)
+		}
+	}
+}
+
+func TestKeyProfile(t *testing.T) {
+	b, err := AppendKeyProfile(nil, &DefaultKeyProfile)
+	if err != nil || !bytes.Equal(b, []byte{0x30, 0x31, 0x32, 0x33}) {
+		t.Fatalf("default: %x %v", b, err)
+	}
+	keys := DefaultKeyProfile
+	keys[3].Channel = Channels
+	if _, err := AppendKeyProfile(nil, &keys); err == nil {
+		t.Error("channel 17 encoded")
+	}
+	for _, c := range []struct {
+		k    KeyProfile
+		want string
+	}{{KeyProfile{4, true, true}, "5"}, {KeyProfile{15, false, true}, "16 listen"},
+		{KeyProfile{0, true, false}, "1 talk"}, {KeyProfile{7, false, false}, "-"}} {
+		if got := c.k.String(); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.k, got, c.want)
+		}
+	}
+}

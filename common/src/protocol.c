@@ -626,3 +626,46 @@ bool otc_pair_down_decode(otc_pair_down_t *d, const uint8_t *in, size_t len)
     }
     return true;
 }
+
+void otc_key_profile_default(otc_key_profile_t keys[OTC_NUM_KEYS])
+{
+    for (uint8_t k = 0; k < OTC_NUM_KEYS; k++) {
+        keys[k] = (otc_key_profile_t){.channel = k, .talk = true, .listen = true};
+    }
+}
+
+size_t otc_key_profile_encode(uint8_t *out, size_t cap, const otc_key_profile_t keys[OTC_NUM_KEYS])
+{
+    if (out == NULL || keys == NULL || cap < OTC_KEY_PROFILE_BYTES) {
+        return 0;
+    }
+    for (unsigned k = 0; k < OTC_NUM_KEYS; k++) {
+        if (keys[k].channel >= OTC_CHANNELS) {
+            return 0;
+        }
+    }
+    for (unsigned k = 0; k < OTC_NUM_KEYS; k++) {
+        out[k] = (uint8_t)(keys[k].channel | (keys[k].talk ? OTC_KEY_PROFILE_TALK : 0u) |
+                           (keys[k].listen ? OTC_KEY_PROFILE_LISTEN : 0u));
+    }
+    return OTC_KEY_PROFILE_BYTES;
+}
+
+bool otc_key_profile_decode(otc_key_profile_t keys[OTC_NUM_KEYS], const uint8_t *in, size_t len)
+{
+    const uint8_t known = OTC_KEY_PROFILE_CHANNEL | OTC_KEY_PROFILE_TALK | OTC_KEY_PROFILE_LISTEN;
+    if (keys == NULL || in == NULL || len != OTC_KEY_PROFILE_BYTES) {
+        return false;
+    }
+    for (unsigned k = 0; k < OTC_NUM_KEYS; k++) {
+        if (in[k] & (uint8_t)~known) {
+            return false;
+        }
+    }
+    for (unsigned k = 0; k < OTC_NUM_KEYS; k++) {
+        keys[k].channel = in[k] & OTC_KEY_PROFILE_CHANNEL;
+        keys[k].talk = (in[k] & OTC_KEY_PROFILE_TALK) != 0u;
+        keys[k].listen = (in[k] & OTC_KEY_PROFILE_LISTEN) != 0u;
+    }
+    return true;
+}
