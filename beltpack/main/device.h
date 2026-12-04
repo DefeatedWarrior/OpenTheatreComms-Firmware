@@ -40,6 +40,12 @@ bool device_setup_requested(void);
 /* Restart into setup mode, or into the show. Do not return. */
 void device_restart_into_setup(void);
 void device_restart(void);
+/* Hold the power on (PWR_HOLD high, kept through a restart), or let go of it. */
+void device_power_hold(bool on);
+/* Quiet the audio and lights and let go of the power. Does not return (the pack stays on
+ * while the side button is held, then drops). */
+void device_power_off(void);
+
 /* Erase NVS and restart. Does not return. */
 void device_factory_reset(void);
 

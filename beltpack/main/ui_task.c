@@ -29,6 +29,7 @@
 #include "otc/drv/tca9555.h"
 #include "device.h"
 #include "otc/ui.h"
+#include "otc/battery.h"
 #include "otc/pair.h"
 #include "otc/ui_pair.h"
 #include "otc/ui_setup.h"
@@ -44,6 +45,7 @@
 #define SCREEN_MIN_MS 100    /* at most 10 screen updates a second */
 #define GAUGE_EVERY_MS 2000
 #define BATTERY_EVERY_MS 10000 /* resend the charge to the base this often anyway */
+#define EMPTY_NOTICE_MS 3000 /* "Battery empty" shows this long before the pack switches off */
 #define DIAL_COUNTS_PER_CLICK 2
 /* The bringup test found both dials count down when turned clockwise. */
 #define DIAL_SIGN (-1)
@@ -58,6 +60,7 @@ static bool top_ok, leds_ok, oled_ok, gauge_ok;
 static pcnt_unit_handle_t dial_unit[2];
 
 static otc_ui_t ui;
+static otc_battery_guard_t battery_guard;
 /* The latest gauge reading and charger pins, for the `battery` command. */
 static otc_max17048_reading_t last_reading;
 static bool have_reading;
@@ -304,6 +307,23 @@ static void read_gauge(void)
     }
 }
 
+/* After a gauge reading: true once the cell has stayed too low to go on (otc/battery.h). The
+ * threshold is a setting, so a change applies at the next reading. */
+static bool battery_empty(uint32_t now)
+{
+    if (!have_reading) {
+        return false;
+    }
+    battery_guard.off_mv = (uint16_t)pack_setting(PS_OFF_MV);
+    bool usb = (main_pins >> BP_MAIN_USB_PRESENT) & 1u;
+    bool empty = otc_battery_guard_update(&battery_guard, last_reading.cell_mv, usb, now);
+    if (empty) {
+        ESP_LOGW(TAG, "battery empty: cell %u mV below %u mV for %lu s, switching off", last_reading.cell_mv,
+                 battery_guard.off_mv, (unsigned long)(battery_guard.hold_ms / 1000));
+    }
+    return empty;
+}
+
 int ui_battery_pct(void)
 {
     if (!have_reading) {
@@ -344,6 +364,9 @@ static void setup_task_loop(void)
         if (now - last_gauge >= GAUGE_EVERY_MS) {
             last_gauge = now;
             read_gauge();
+            if (battery_empty(now)) {
+                device_power_off(); /* setup mode has nothing unsaved */
+            }
         }
         if (!oled_ok) {
             continue;
@@ -466,6 +489,7 @@ static void pair_loop(void)
 static void ui_task(void *arg)
 {
     (void)arg;
+    otc_battery_guard_init(&battery_guard, (uint16_t)pack_setting(PS_OFF_MV), OTC_BATTERY_HOLD_MS);
     hardware_init();
     if (setup_screen) {
         setup_task_loop();
@@ -488,6 +512,7 @@ static void ui_task(void *arg)
     uint32_t unsaved = 0; /* stored settings (bit n = pack_setting_t n) changed by the UI, not yet saved */
     int32_t contrast_for = -1;
     uint32_t base_levels_seen = 0;
+    uint32_t off_at = 0; /* the battery is empty: switch off at this time */
     TickType_t wake = xTaskGetTickCount();
 
     for (;;) {
@@ -536,7 +561,21 @@ static void ui_task(void *arg)
                 int drain = -r.rate_tenths_per_h;
                 int hours = drain >= 5 ? r.soc_tenths / drain : -1;
                 st.hours_left = (int16_t)(hours > 99 ? 99 : hours);
+                if (off_at == 0 && battery_empty(now)) {
+                    off_at = now + EMPTY_NOTICE_MS;
+                    otc_ui_notice(&ui, "Battery empty");
+                }
             }
+        }
+        if (off_at != 0 && (int32_t)(now - off_at) >= 0) {
+            for (int ps = 0; ps < PS_COUNT; ps++) { /* keep what the dials changed */
+                if (unsaved & (1u << ps)) {
+                    otc_settings_set(pack_settings(), ps, pack_settings()->values[ps]);
+                }
+            }
+            gpio_set_level(BP_GPIO_VIBRATION, 1); /* a long buzz, so the wearer knows why it went quiet */
+            vTaskDelay(pdMS_TO_TICKS(400));
+            device_power_off();
         }
 
         otc_ui_out_t out;

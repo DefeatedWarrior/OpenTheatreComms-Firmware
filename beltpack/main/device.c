@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audio.h"
+#include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_console.h"
 #include "esp_log.h"
@@ -14,6 +16,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "otc/board_beltpack.h"
 
 #define TAG "device"
 
@@ -133,6 +136,34 @@ void device_restart_into_setup(void)
     boot_request = SETUP_MAGIC;
     vTaskDelay(pdMS_TO_TICKS(100)); /* let the log out */
     esp_restart();
+}
+
+void device_power_hold(bool on)
+{
+    if (on) {
+        gpio_set_level(BP_GPIO_PWR_HOLD, 1);
+        const gpio_config_t cfg = {.pin_bit_mask = BIT64(BP_GPIO_PWR_HOLD), .mode = GPIO_MODE_INPUT_OUTPUT};
+        gpio_config(&cfg);
+        gpio_set_level(BP_GPIO_PWR_HOLD, 1);
+        gpio_hold_en(BP_GPIO_PWR_HOLD); /* stays high through a restart or a re-flash */
+    } else {
+        gpio_hold_dis(BP_GPIO_PWR_HOLD);
+        gpio_set_level(BP_GPIO_PWR_HOLD, 0);
+    }
+}
+
+void device_power_off(void)
+{
+    ESP_LOGI(TAG, "switching off");
+    audio_set(AUDIO_SET_LOOP, AUDIO_LOOP_OFF);
+    audio_set(AUDIO_SET_SIDETONE, 0);
+    gpio_set_level(BP_GPIO_FLASHLIGHT, 0);
+    gpio_set_level(BP_GPIO_VIBRATION, 0);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    device_power_hold(false);
+    /* The regulator stays on while the side button is still held, or while USB powers the
+     * pack; it drops when the button is let go. */
+    vTaskDelay(portMAX_DELAY);
 }
 
 void device_restart(void)

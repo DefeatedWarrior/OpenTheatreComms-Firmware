@@ -35,6 +35,7 @@ typedef enum {
     PS_MODE2,
     PS_MODE3,
     PS_MODE4,
+    PS_OFF_MV, /* switch off when the cell stays below this, mV (otc/battery.h) */
     PS_COUNT
 } pack_setting_t;
 

@@ -197,6 +197,9 @@ void otc_ui_set_key_label(otc_ui_t *ui, uint8_t key, const char *label);
  * say so. */
 void otc_ui_talk_off(otc_ui_t *ui, uint8_t keys);
 
+/* Say something on screen for OTC_UI_NOTICE_MS ("Battery empty"); it also wakes a dim screen. */
+void otc_ui_notice(otc_ui_t *ui, const char *text);
+
 /* A setting changed elsewhere (the console, or the headset swapped so Mic boost now means
  * the other one). Clamped to its limits; not reported back as a change. */
 void otc_ui_set_value(otc_ui_t *ui, otc_ui_setting_t which, int32_t value);

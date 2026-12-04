@@ -171,6 +171,8 @@ const VIEW = {
   vbr:   { label: 'Variable bit rate', kind: 'seg', opts: ['Off', 'On'] },
   band:  { label: 'Audio up to', kind: 'select', fmt: (v) => (v / 1000) + ' kHz', choices: [4000, 6000, 8000] },
   depth: { label: 'Playout buffer', fmt: (v) => v + ' frame' + (v === 1 ? '' : 's') + ' (' + v * 20 + ' ms)' },
+  off_mv: { label: 'Switch off when the battery is below', fmt: (v) => (v / 1000).toFixed(2) + ' V', step: 50,
+            help: 'The pack switches itself off cleanly before the cell runs flat. Never while on USB power.' },
 };
 const GROUPS = [
   ['sound', 'Sound', ''],
@@ -253,8 +255,8 @@ async function loadSettings() {
   if (adv.length) {
     const sec = el('section');
     const d = el('details', 'adv');
-    d.append(el('summary', '', 'Advanced audio'));
-    d.append(el('p', 'warn', 'Codec and microphone settings tuned on the bench. Leave these unless you know why.'));
+    d.append(el('summary', '', 'Advanced'));
+    d.append(el('p', 'warn', 'Codec, microphone and battery settings tuned on the bench. Leave these unless you know why.'));
     adv.forEach((s) => d.append(control(s)));
     const reset = el('button', 'plain', 'Put these back to their defaults');
     reset.type = 'button';

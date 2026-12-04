@@ -30,6 +30,11 @@ static void notice(otc_ui_t *ui, const char *text)
     ui->notice_until = ui->now_ms + OTC_UI_NOTICE_MS;
 }
 
+void otc_ui_notice(otc_ui_t *ui, const char *text)
+{
+    notice(ui, text);
+}
+
 /* Keys follow their mode settings. */
 static void sync_modes(otc_ui_t *ui)
 {

@@ -36,6 +36,7 @@ add_library(otc_common STATIC
     src/mac.c
     src/crypto.c
     src/pair.c
+    src/battery.c
     src/sync.c
     src/pack_link.c
     src/cell.c
@@ -44,7 +45,7 @@ target_include_directories(otc_common PUBLIC include)
 target_compile_options(otc_common PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror)
 
 enable_testing()
-foreach(t protocol frame_hop ctrl keys sync link vbase crypto pair)
+foreach(t protocol frame_hop ctrl keys sync link vbase crypto pair battery)
     add_executable(test_${t} test/test_${t}.c)
     target_link_libraries(test_${t} PRIVATE otc_common)
     target_compile_options(test_${t} PRIVATE -Wall -Wextra -Werror)

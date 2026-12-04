@@ -3,6 +3,7 @@
 #include <stdlib.h>
 
 #include "esp_log.h"
+#include "otc/battery.h"
 #include "otc/esp_nvs_store.h"
 
 #define TAG "settings"
@@ -40,6 +41,8 @@ static const otc_setting_def_t DEFS[PS_COUNT] = {
     [PS_MODE2] = {"mode2", 0, 3, 2, NULL, 0, "talk key 2: 0 latch, 1 momentary, 2 auto, 3 off"},
     [PS_MODE3] = {"mode3", 0, 3, 2, NULL, 0, "talk key 3: 0 latch, 1 momentary, 2 auto, 3 off"},
     [PS_MODE4] = {"mode4", 0, 3, 2, NULL, 0, "talk key 4: 0 latch, 1 momentary, 2 auto, 3 off"},
+    [PS_OFF_MV] = {"off_mv", 3000, 3600, OTC_BATTERY_OFF_MV_DEFAULT, NULL, 0,
+                   "switch off when the battery stays below this for 10 s, mV (not on USB)"},
 };
 
 static int32_t values[PS_COUNT];
@@ -117,6 +120,7 @@ int pack_setting_audio_id(pack_setting_t which)
         [PS_MODE2] = -1,
         [PS_MODE3] = -1,
         [PS_MODE4] = -1,
+        [PS_OFF_MV] = -1,
     };
     return ids[which];
 }
