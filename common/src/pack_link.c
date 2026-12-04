@@ -159,7 +159,9 @@ static bool take_beacon(otc_pack_link_t *l, const otc_radio_result_t *res, uint8
     }
     if (l->pairing && pair_open) {
         uint8_t n = b.ctrl.len < OTC_NAME_MAX_BYTES ? b.ctrl.len : (uint8_t)OTC_NAME_MAX_BYTES;
-        memcpy(l->pair_name, b.ctrl.data, n);
+        if (n > 0u) { /* a base with no name sends no data: memcpy from NULL is undefined even for 0 bytes */
+            memcpy(l->pair_name, b.ctrl.data, n);
+        }
         l->pair_name[n] = '\0';
     }
     if (l->state == OTC_LINK_SCAN) {
