@@ -1,0 +1,108 @@
+package wire
+
+import (
+	"bytes"
+	"testing"
+
+	"opentheatrecomms/server/protocol"
+)
+
+func TestLimitsMatchTheAir(t *testing.T) {
+	if MaxAudio != protocol.AudioMaxBytes || MaxEntries != protocol.MaxSlots {
+		t.Fatalf("wire limits %d/%d, air %d/%d", MaxAudio, MaxEntries, protocol.AudioMaxBytes, protocol.MaxSlots)
+	}
+	if MaxBytes > 1400 {
+		t.Fatalf("a full datagram is %d bytes: over a safe MTU", MaxBytes)
+	}
+}
+
+func TestUpRoundTrip(t *testing.T) {
+	h := Header{NetID: 0x1234, CellID: 3, Frame: 0xfffffff0}
+	ups := []Up{
+		{PackID: 1, Keys: 0x5, Calls: 0x1, Battery: 87, Charging: true, RSSI: -71, Audio: []byte{1, 2, 3}},
+		{PackID: 254, Reply: true, Battery: 0, RSSI: 5},
+		{PackID: 7, Keys: 0xF, Battery: 100, RSSI: -128, Audio: bytes.Repeat([]byte{0xAA}, MaxAudio)},
+	}
+	b, err := AppendUp(nil, h, ups)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh, got, err := ParseUp(b, nil)
+	if err != nil || gh.Type != TypeUp || gh.NetID != h.NetID || gh.CellID != 3 || gh.Frame != h.Frame {
+		t.Fatalf("header %+v err %v", gh, err)
+	}
+	if len(got) != len(ups) {
+		t.Fatalf("%d entries", len(got))
+	}
+	for i := range ups {
+		w, g := ups[i], got[i]
+		if w.PackID != g.PackID || w.Keys != g.Keys || w.Reply != g.Reply || w.Calls != g.Calls ||
+			w.Battery != g.Battery || w.Charging != g.Charging || w.RSSI != g.RSSI || !bytes.Equal(w.Audio, g.Audio) {
+			t.Errorf("entry %d: %+v, want %+v", i, g, w)
+		}
+	}
+}
+
+func TestDownRoundTrip(t *testing.T) {
+	h := Header{NetID: 9, CellID: 1, Frame: 42}
+	downs := []Down{
+		{PackID: 2, Call: true, CallerID: 5, CallKeys: 0x2, Activity: 0x3, Audio: []byte{9, 8}},
+		{PackID: 5},
+	}
+	b, err := AppendDown(nil, h, downs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh, got, err := ParseDown(b, nil)
+	if err != nil || gh.Type != TypeDown || gh.Frame != 42 || len(got) != 2 {
+		t.Fatalf("%+v %d %v", gh, len(got), err)
+	}
+	if g := got[0]; !g.Call || g.CallerID != 5 || g.CallKeys != 2 || g.Activity != 3 || !bytes.Equal(g.Audio, []byte{9, 8}) {
+		t.Errorf("%+v", g)
+	}
+	if got[1].Audio != nil || got[1].Call {
+		t.Errorf("%+v", got[1])
+	}
+}
+
+func TestRefuses(t *testing.T) {
+	if _, err := AppendUp(nil, Header{}, []Up{{PackID: 0}}); err == nil {
+		t.Error("pack 0 encoded")
+	}
+	if _, err := AppendUp(nil, Header{}, []Up{{PackID: 1, Audio: make([]byte, MaxAudio+1)}}); err == nil {
+		t.Error("oversized audio encoded")
+	}
+	good, _ := AppendUp(nil, Header{Frame: 1}, []Up{{PackID: 1, Audio: []byte{1, 2}}})
+	if _, _, err := ParseDown(good, nil); err == nil {
+		t.Error("an Up parsed as a Down")
+	}
+	for cut := 0; cut < len(good); cut++ {
+		if _, _, err := ParseUp(good[:cut], nil); err == nil {
+			t.Errorf("cut at %d parsed", cut)
+		}
+	}
+	if _, _, err := ParseUp(append(append([]byte{}, good...), 0), nil); err == nil {
+		t.Error("trailing byte parsed")
+	}
+}
+
+func FuzzParse(f *testing.F) {
+	good, _ := AppendUp(nil, Header{Frame: 1}, []Up{{PackID: 1, Keys: 1, Audio: []byte{1, 2}}})
+	f.Add(good)
+	down, _ := AppendDown(nil, Header{Frame: 2}, []Down{{PackID: 3, Audio: []byte{4}}})
+	f.Add(down)
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if h, ups, err := ParseUp(b, nil); err == nil {
+			again, err := AppendUp(nil, h, ups)
+			if err != nil || !bytes.Equal(again, b) {
+				t.Fatalf("Up did not round-trip: %v", err)
+			}
+		}
+		if h, downs, err := ParseDown(b, nil); err == nil {
+			again, err := AppendDown(nil, h, downs)
+			if err != nil || !bytes.Equal(again, b) {
+				t.Fatalf("Down did not round-trip: %v", err)
+			}
+		}
+	})
+}
