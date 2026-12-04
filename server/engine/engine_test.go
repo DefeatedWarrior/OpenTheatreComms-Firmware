@@ -183,7 +183,11 @@ func TestCallAndReply(t *testing.T) {
 	if find(downs, 3).Call || find(downs, 1).Call {
 		t.Fatal("the call reached a pack not on that channel, or the caller")
 	}
-	// Pack 2 replies with no key open: only pack 1 hears it.
+	// Pack 2 replies with no key open: only pack 1 hears it. The caller gets audio every frame,
+	// and its level is taken over the whole reply: on a steady tone the codecs change mode
+	// around frame 27 and one frame comes out quiet (below 800 with Linux's x86 libopus).
+	var energy float64
+	var frames int
 	for n := uint32(2); n < 2+callHoldFrames+2; n++ {
 		ub := b.up(0, true)
 		ub.Reply = true
@@ -192,12 +196,17 @@ func TestCallAndReply(t *testing.T) {
 		if n < 9 {
 			continue
 		}
-		if la < 800 {
+		if find(downs, 1).Audio == nil {
 			t.Fatalf("frame %d: the caller does not hear the reply", n)
 		}
+		energy += la * la
+		frames++
 		if find(downs, 3).Audio != nil {
 			t.Fatalf("frame %d: a third pack hears a private reply", n)
 		}
+	}
+	if rms := math.Sqrt(energy / float64(frames)); rms < 800 {
+		t.Errorf("the caller hears the reply at %.0f RMS", rms)
 	}
 	if find(downs, 2).Call {
 		t.Error("the call still shows after its hold time")
