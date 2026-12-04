@@ -60,6 +60,7 @@ type Stats struct {
 	Reply     bool        // talking to its last caller
 	Peak      int16       // loudest sample of its audio this frame, 0 when silent
 	Levels    [Keys]uint8 // its listen levels
+	Profile   Profile     // its keys
 	LastHeard uint32      // frame
 }
 
@@ -128,7 +129,7 @@ func (e *Engine) Stats() []Stats {
 	out := make([]Stats, 0, len(e.order))
 	for _, p := range e.order {
 		s := p.stats
-		s.Keys, s.Reply, s.Levels, s.LastHeard = p.keys, p.reply, p.levels, p.lastHeard
+		s.Keys, s.Reply, s.Levels, s.LastHeard, s.Profile = p.keys, p.reply, p.levels, p.lastHeard, p.profile
 		if p.lastHeard != e.frame {
 			s.Keys, s.Reply = 0, false
 		}

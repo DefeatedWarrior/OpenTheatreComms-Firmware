@@ -38,12 +38,13 @@ type Config struct {
 // PackReport is what one pack saw.
 type PackReport struct {
 	ID            uint8
-	Downlinks     int // came back for the frame they were meant for
-	Late          int // came back for a frame already past
-	HeardOthers   int // frames with audio while another pack was talking
-	OthersTalking int // frames another pack was talking (the most it could have heard)
-	HeardItself   int // frames with audio while only it was talking: must be 0
-	Calls         int // downlinks showing a call
+	Downlinks     int    // came back for the frame they were meant for
+	Late          int    // came back for a frame already past
+	HeardOthers   int    // frames with audio while another pack was talking
+	OthersTalking int    // frames another pack was talking (the most it could have heard)
+	HeardItself   int    // frames with audio while only it was talking: must be 0
+	Calls         int    // downlinks showing a call
+	Name          string // the latest name the server sent for it
 }
 
 // Report is the whole run.
@@ -56,9 +57,9 @@ func (r Report) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d frames\n", r.Frames)
 	for _, p := range r.Packs {
-		fmt.Fprintf(&b, "pack %d: downlinks %d (%.1f %%), late %d | heard others %d of %d | heard itself %d | calls %d\n",
+		fmt.Fprintf(&b, "pack %d: downlinks %d (%.1f %%), late %d | heard others %d of %d | heard itself %d | calls %d | name %q\n",
 			p.ID, p.Downlinks, 100*float64(p.Downlinks)/float64(max(r.Frames, 1)), p.Late, p.HeardOthers,
-			p.OthersTalking, p.HeardItself, p.Calls)
+			p.OthersTalking, p.HeardItself, p.Calls, p.Name)
 	}
 	return b.String()
 }
@@ -113,8 +114,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 
 	// Downlinks arrive on their own goroutine; the frame loop reads them between ticks.
 	type got struct {
-		frame uint32
-		downs []wire.Down
+		frame    uint32
+		downs    []wire.Down
+		settings []wire.Setting // a Config datagram instead
 	}
 	in := make(chan got, 64)
 	go func() {
@@ -125,6 +127,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 				close(in)
 				return
 			}
+			if h, sts, err := wire.ParseConfig(buf[:n], nil); err == nil && h.CellID == cfg.Cell {
+				in <- got{settings: sts}
+				continue
+			}
 			h, downs, err := wire.ParseDown(buf[:n], nil)
 			if err != nil || h.CellID != cfg.Cell {
 				continue
@@ -132,7 +138,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			for i := range downs {
 				downs[i].Audio = append([]byte(nil), downs[i].Audio...)
 			}
-			in <- got{h.Frame, downs}
+			in <- got{frame: h.Frame, downs: downs}
 		}
 	}()
 
@@ -157,6 +163,14 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			case g, ok := <-in:
 				if !ok {
 					break drain
+				}
+				for _, st := range g.settings {
+					if int(st.PackID) >= 1 && int(st.PackID) <= len(packs) {
+						packs[st.PackID-1].rep.Name = st.Name
+					}
+				}
+				if g.settings != nil {
+					continue
 				}
 				m := int(g.frame) - 1000 // the frame index these downlinks are for
 				for _, d := range g.downs {

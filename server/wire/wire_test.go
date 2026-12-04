@@ -111,6 +111,23 @@ func TestRoster(t *testing.T) {
 	}
 }
 
+func TestConfig(t *testing.T) {
+	sts := []Setting{{PackID: 1, Name: "DSM"}, {PackID: 9, Name: ""}, {PackID: 254, Name: "FLY L 123456"}}
+	b, err := AppendConfig(nil, Header{NetID: 3, CellID: 2, Frame: 5}, sts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, got, err := ParseConfig(b, nil)
+	if err != nil || h.Type != TypeConfig || len(got) != 3 || got[0] != sts[0] || got[1] != sts[1] || got[2] != sts[2] {
+		t.Fatalf("%+v %+v %v", h, got, err)
+	}
+	for _, bad := range []string{"thirteen char", "tab\there", "caf\u00e9"} {
+		if _, err := AppendConfig(nil, Header{}, []Setting{{PackID: 1, Name: bad}}); err == nil {
+			t.Errorf("name %q encoded", bad)
+		}
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	good, _ := AppendUp(nil, Header{Frame: 1}, []Up{{PackID: 1, Keys: 1, Audio: []byte{1, 2}}})
 	f.Add(good)
@@ -121,6 +138,12 @@ func FuzzParse(f *testing.F) {
 			again, err := AppendUp(nil, h, ups)
 			if err != nil || !bytes.Equal(again, b) {
 				t.Fatalf("Up did not round-trip: %v", err)
+			}
+		}
+		if h, sts, err := ParseConfig(b, nil); err == nil {
+			again, err := AppendConfig(nil, h, sts)
+			if err != nil || !bytes.Equal(again, b) {
+				t.Fatalf("Config did not round-trip: %v", err)
 			}
 		}
 		if h, ms, err := ParseRoster(b, nil); err == nil {

@@ -30,6 +30,9 @@ const (
 	TypeUp     = 1
 	TypeDown   = 2
 	TypeRoster = 3 // base to server, once a second and when a pack joins or leaves
+	TypeConfig = 4 // server to base, once a second: each pack's name
+
+	NameMax = 12 // protocol: a NAME message's payload
 
 	RosterEntry = 1 + UIDBytes
 	UIDBytes    = 6
@@ -85,7 +88,7 @@ func putHeader(b []byte, h Header, n int) {
 // ParseHeader reads a datagram's header and its entry count.
 func ParseHeader(b []byte) (Header, int, error) {
 	if len(b) < HdrBytes || binary.LittleEndian.Uint16(b) != Magic || b[2] != Version ||
-		b[3] < TypeUp || b[3] > TypeRoster || int(b[7]) > MaxEntries {
+		b[3] < TypeUp || b[3] > TypeConfig || int(b[7]) > MaxEntries {
 		return Header{}, 0, ErrBad
 	}
 	h := Header{Type: b[3], NetID: binary.LittleEndian.Uint16(b[4:]), CellID: b[6],
@@ -253,4 +256,67 @@ func ParseRoster(b []byte, members []Member) (Header, []Member, error) {
 		members = append(members, m)
 	}
 	return h, members, nil
+}
+
+// Setting is what the server wants a pack to have: for now its name, which the base sends on as
+// a NAME message whenever it differs from what the pack was last given ("" clears it).
+type Setting struct {
+	PackID uint8
+	Name   string // printable ASCII, at most NameMax bytes
+}
+
+func nameOK(n string) bool {
+	if len(n) > NameMax {
+		return false
+	}
+	for i := 0; i < len(n); i++ {
+		if n[i] < 0x20 || n[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// AppendConfig encodes a Config datagram.
+func AppendConfig(out []byte, h Header, settings []Setting) ([]byte, error) {
+	h.Type = TypeConfig
+	if len(settings) > MaxEntries {
+		return out, ErrBad
+	}
+	start := len(out)
+	out = append(out, make([]byte, HdrBytes)...)
+	putHeader(out[start:], h, len(settings))
+	for _, st := range settings {
+		if !packOK(st.PackID) || !nameOK(st.Name) {
+			return out[:start], ErrBad
+		}
+		out = append(out, st.PackID, byte(len(st.Name)))
+		out = append(out, st.Name...)
+	}
+	return out, nil
+}
+
+// ParseConfig decodes a Config datagram.
+func ParseConfig(b []byte, settings []Setting) (Header, []Setting, error) {
+	h, n, err := ParseHeader(b)
+	if err != nil || h.Type != TypeConfig {
+		return h, settings[:0], ErrBad
+	}
+	settings = settings[:0]
+	p := b[HdrBytes:]
+	for i := 0; i < n; i++ {
+		if len(p) < 2 || !packOK(p[0]) || int(p[1]) > NameMax || len(p) < 2+int(p[1]) {
+			return h, settings[:0], ErrBad
+		}
+		st := Setting{PackID: p[0], Name: string(p[2 : 2+int(p[1])])}
+		if !nameOK(st.Name) {
+			return h, settings[:0], ErrBad
+		}
+		settings = append(settings, st)
+		p = p[2+int(p[1]):]
+	}
+	if len(p) != 0 {
+		return h, settings[:0], ErrBad
+	}
+	return h, settings, nil
 }

@@ -9,10 +9,12 @@ package serve
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"sort"
 	"sync"
 	"time"
@@ -47,11 +49,36 @@ type BaseStatus struct {
 	LastSeen time.Time
 }
 
-// PackStatus is one pack: the engine's counts and its permanent ID ("" until its base's
-// roster names it).
+// PackStatus is one pack: the engine's counts, its permanent ID ("" until its base's roster
+// names it) and its name from the configuration.
 type PackStatus struct {
 	engine.Stats
-	UID string
+	UID  string
+	Name string
+}
+
+// PackConfig is what the server keeps for one pack, by its permanent ID, in the config file.
+type PackConfig struct {
+	Name    string         `json:"name"`
+	Profile engine.Profile `json:"keys"`
+}
+
+// Check says what is wrong with a configuration, if anything.
+func (c PackConfig) Check() error {
+	if len(c.Name) > wire.NameMax {
+		return fmt.Errorf("name longer than %d characters", wire.NameMax)
+	}
+	for i := 0; i < len(c.Name); i++ {
+		if c.Name[i] < 0x20 || c.Name[i] > 0x7e {
+			return errors.New("name: letters, digits, spaces and punctuation only")
+		}
+	}
+	for k, kp := range c.Profile {
+		if kp.Channel >= 16 {
+			return fmt.Errorf("key %d: channel %d (1 to 16)", k+1, kp.Channel+1)
+		}
+	}
+	return nil
 }
 
 // Snapshot is the show right now, for the web page. Taken by the network loop five times a
@@ -70,6 +97,11 @@ type Server struct {
 	Deadline   time.Duration // wait at most this long for every base's Up (default 6 ms)
 	StatsEvery time.Duration // log each pack's loss this often (0: never)
 	Logf       func(format string, args ...any)
+	ConfigPath string // where names and key profiles are kept ("" for nowhere)
+
+	config     map[string]PackConfig // by permanent ID
+	do         chan func()
+	nextConfig time.Time
 
 	conn    *net.UDPConn
 	eng     *engine.Engine
@@ -106,7 +138,8 @@ func (s *Server) takeSnapshot(now time.Time) {
 		ps := PackStatus{Stats: st}
 		if b := s.bases[st.Pack.Cell]; b != nil {
 			if uid, ok := b.roster[st.Pack.ID]; ok {
-				ps.UID = fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", uid[0], uid[1], uid[2], uid[3], uid[4], uid[5])
+				ps.UID = uidString(uid)
+				ps.Name = s.config[ps.UID].Name
 			}
 		}
 		snap.Packs = append(snap.Packs, ps)
@@ -138,7 +171,108 @@ func New(addr string, eng *engine.Engine) (*Server, error) {
 		return nil, err
 	}
 	return &Server{Deadline: 6 * time.Millisecond, Logf: log.Printf, conn: conn, eng: eng,
-		bases: map[uint8]*base{}, frames: map[uint32]*pending{}, buf: make([]byte, 2048)}, nil
+		bases: map[uint8]*base{}, frames: map[uint32]*pending{}, buf: make([]byte, 2048),
+		config: map[string]PackConfig{}, do: make(chan func(), 8)}, nil
+}
+
+// LoadConfig reads the config file (ConfigPath), if there is one. Call before Run.
+func (s *Server) LoadConfig() error {
+	if s.ConfigPath == "" {
+		return nil
+	}
+	b, err := os.ReadFile(s.ConfigPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cfg := map[string]PackConfig{}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return fmt.Errorf("%s: %w", s.ConfigPath, err)
+	}
+	for uid, c := range cfg {
+		if err := c.Check(); err != nil {
+			return fmt.Errorf("%s: pack %s: %w", s.ConfigPath, uid, err)
+		}
+	}
+	s.config = cfg
+	return nil
+}
+
+func (s *Server) saveConfig() error {
+	if s.ConfigPath == "" {
+		return nil
+	}
+	b, err := json.MarshalIndent(s.config, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.ConfigPath + ".new"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.ConfigPath) // all or nothing, even if the power goes
+}
+
+// Configure sets a pack's name and keys (by permanent ID), stores them and puts them into
+// effect: the keys at once, the name at the base's next Config datagram. Safe from any
+// goroutine while Run runs.
+func (s *Server) Configure(uid string, c PackConfig) error {
+	if err := c.Check(); err != nil {
+		return err
+	}
+	res := make(chan error, 1)
+	select {
+	case s.do <- func() {
+		s.config[uid] = c
+		s.applyProfiles()
+		s.nextConfig = time.Time{} // send names now
+		res <- s.saveConfig()
+	}:
+	case <-time.After(2 * time.Second):
+		return errors.New("server busy")
+	}
+	select {
+	case err := <-res:
+		return err
+	case <-time.After(2 * time.Second):
+		return errors.New("server busy")
+	}
+}
+
+func uidString(uid [wire.UIDBytes]byte) string {
+	return fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", uid[0], uid[1], uid[2], uid[3], uid[4], uid[5])
+}
+
+// applyProfiles gives every pack the engine knows its configured keys.
+func (s *Server) applyProfiles() {
+	for cell, b := range s.bases {
+		for id, uid := range b.roster {
+			if c, ok := s.config[uidString(uid)]; ok {
+				s.eng.SetProfile(engine.PackKey{Cell: cell, ID: id}, c.Profile)
+			}
+		}
+	}
+}
+
+// sendConfig: each base gets its packs' names.
+func (s *Server) sendConfig() {
+	var out []byte
+	for cell, b := range s.bases {
+		if b.addr == nil || len(b.roster) == 0 {
+			continue
+		}
+		settings := make([]wire.Setting, 0, len(b.roster))
+		for id, uid := range b.roster {
+			settings = append(settings, wire.Setting{PackID: id, Name: s.config[uidString(uid)].Name})
+		}
+		sort.Slice(settings, func(i, j int) bool { return settings[i].PackID < settings[j].PackID })
+		var err error
+		if out, err = wire.AppendConfig(out[:0], wire.Header{NetID: b.netID, CellID: cell, Frame: s.mixed}, settings); err == nil {
+			s.conn.WriteToUDP(out, b.addr)
+		}
+	}
 }
 
 // Addr is where the server listens.
@@ -176,6 +310,13 @@ func (s *Server) Run(ctx context.Context) error {
 			}
 		}
 		s.flush(now, false)
+		for len(s.do) > 0 { // changes from the web page, between frames
+			(<-s.do)()
+		}
+		if now.After(s.nextConfig) {
+			s.nextConfig = now.Add(time.Second)
+			s.sendConfig()
+		}
 		if now.After(s.nextSnap) {
 			s.nextSnap = now.Add(200 * time.Millisecond)
 			s.takeSnapshot(now)
@@ -225,6 +366,7 @@ func (s *Server) takeRoster(h wire.Header, members []wire.Member) {
 	for _, m := range members {
 		b.roster[m.PackID] = m.UID
 	}
+	s.applyProfiles() // a pack that has just joined gets its keys
 }
 
 // complete: every base heard from lately has reported for this frame.

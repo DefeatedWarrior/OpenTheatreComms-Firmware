@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -59,4 +60,65 @@ func TestEndToEnd(t *testing.T) {
 			t.Error("the caller saw its own call")
 		}
 	}
+}
+
+// A name and key profile set while the show runs: in force at once, the name reaches the
+// base, and both are back after a restart.
+func TestConfigure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "packs.json")
+	eng := engine.New(opus.Config{})
+	defer eng.Close()
+	srv, err := New("127.0.0.1:0", eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Logf, srv.ConfigPath = t.Logf, path
+	if err := srv.LoadConfig(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- srv.Run(ctx) }()
+	simDone := make(chan sim.Report, 1)
+	go func() {
+		rep, err := sim.Run(ctx, sim.Config{Server: srv.Addr().String(), NetID: 7, Cell: 1, Packs: 3, Frames: 500,
+			Tick: 4 * time.Millisecond, Seed: 2})
+		if err != nil {
+			t.Error(err)
+		}
+		simDone <- rep
+	}()
+	time.Sleep(400 * time.Millisecond) // the roster has arrived
+	keys := engine.DefaultProfile
+	keys[0].Channel = 9
+	if err := srv.Configure("02:00:00:00:01:02", PackConfig{Name: "DSM", Profile: keys}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Configure("02:00:00:00:01:03", PackConfig{Name: "far too long a name"}); err == nil {
+		t.Error("a 19-character name was taken")
+	}
+	time.Sleep(400 * time.Millisecond)
+	st := srv.Status()
+	var p2 PackStatus
+	for _, p := range st.Packs {
+		if p.Pack.ID == 2 {
+			p2 = p
+		}
+	}
+	if p2.Name != "DSM" || p2.Profile[0].Channel != 9 {
+		t.Errorf("pack 2 in the status: name %q, key 1 on channel %d", p2.Name, p2.Profile[0].Channel+1)
+	}
+	rep := <-simDone
+	cancel()
+	<-done
+	if rep.Packs[1].Name != "DSM" || rep.Packs[0].Name != "" {
+		t.Errorf("names at the base: %q, %q", rep.Packs[0].Name, rep.Packs[1].Name)
+	}
+	again, _ := New("127.0.0.1:0", eng)
+	again.ConfigPath = path
+	if err := again.LoadConfig(); err != nil || again.config["02:00:00:00:01:02"].Name != "DSM" ||
+		again.config["02:00:00:00:01:02"].Profile[0].Channel != 9 {
+		t.Errorf("after a restart: %v %+v", err, again.config)
+	}
+	again.conn.Close()
 }
