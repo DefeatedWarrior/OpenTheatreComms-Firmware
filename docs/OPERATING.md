@@ -9,7 +9,7 @@ How to use the system during a show. Grows as each part is built; today it cover
 | Control | What it does |
 |---|---|
 | Talk keys 1 to 4 | Talk on that key's channel. Tap: stays on (tap again to stop). Hold: talks while held. Double-tap: calls the people on that channel. They work at any time, menu open or not |
-| Left dial | Listen level (0 to 15) of key 1 or key 2, whichever was pressed last (key 1 at power-on) |
+| Left dial | Listen level (0 to 15) of key 1 or key 2, whichever was pressed last (key 1 at power-on; a key that does not listen is passed by) |
 | Right dial | The same for keys 3 and 4 (key 3 at power-on) |
 | Menu, held while turning either dial | Earpiece volume |
 | Menu, quick tap | Open or close the menu |
@@ -21,6 +21,12 @@ How to use the system during a show. Grows as each part is built; today it cover
 
 A corner triangle on a key's tile shows which key each dial sets. Turning a dial shows the level on the bottom line
 and outlines that key's tile; holding Menu and turning shows the volume across the screen.
+
+Each key's channel, and whether it talks and listens there, comes from the base (set on the server's page); until a
+pack is given its keys, key 1 is channel 1 and so on, talking and listening. A key that only listens shows its level
+and lights green when someone talks there, but never talks or calls: pressing it says "Listen only". A key that only
+talks shows no level, and its dial passes it by. A key with no channel is blank and dark. The pack keeps the last keys
+it was given, so they show from the next switch-on.
 
 ### Menu
 
@@ -39,7 +45,7 @@ after 20 seconds untouched. Changes take effect at once and are kept through pow
 | Info | Name, pack and cell number, signal, battery and hours left, headset in use, firmware version |
 | Pair to base | Join a base's network over the air (below) |
 | Setup mode | Restart into setup mode (below). Hold **Function** for 2 s to go ahead, **Back** to cancel |
-| Factory reset | Erase every setting, the name and the network pairing, then restart. Hold **Function** for 2 s |
+| Factory reset | Erase every setting, the name, the keys the base gave and the network pairing, then restart. Hold **Function** for 2 s |
 
 ### Pairing a pack
 
@@ -84,7 +90,7 @@ The console has the same: `pair`, `name`, `setup`, `factory_reset yes`. For test
 - **Top line:** signal bars and the pack's name (from the base, else its own from setup mode, else its number, P3), or "Searching", "Joining",
   "No radio"; a padlock when locked; battery charge (a + while charging).
 - **Middle:** a tile per key, laid out as the dials pair them (keys 1 and 2 on the left, 3 and 4 on the right): its
-  name, listen level and level bar. A tile fills in white while you talk on it; a small corner triangle marks the key
+  channel (CH 1 to CH 16), listen level and level bar. A tile fills in white while you talk on it; a small corner triangle marks the key
   each dial sets; the tile being turned gets a thick outline.
 - **Banner:** when you start talking, calling or replying, it says so in big letters for 1.5 s ("TALK CH 3",
   "CALL CH 2", "REPLY P7"); while someone is calling you it stays up ("P7 CALLS").
@@ -102,7 +108,7 @@ The console has the same: `pair`, `name`, `setup`, `factory_reset yes`. For test
 | Key, red | You are talking on it |
 | Key, red flashing | You are calling on it |
 | Key, amber flashing | Someone is calling you on it (with three buzzes) |
-| Key, off | No channel on that key |
+| Key, off | No channel on that key, or a key that only listens (green while someone talks there) |
 | Left status, green | Connected to a base |
 | Left status, amber flashing | Looking for a base, or joining |
 | Left status, red | The radio is not working |
@@ -147,8 +153,8 @@ channel (1 to 16) and whether it talks and listens there. **Save** applies it at
 follows the pack through restarts of the pack, the base or the server. If the file is damaged (say, edited by hand), the server
 still starts: it logs what was wrong, moves the file aside as `packs.json.bad-<date>-<time>`, and keeps the packs it
 could read; the others mix with their keys on channels 1 to 4 until set again. Edit shows once the pack's base has sent its
-roster, within a second of the pack joining. The packs' screens do not show changed channel numbers yet: a key moved to
-channel 5 still reads CH 2 on the pack, though it talks and listens on channel 5.
+roster, within a second of the pack joining. The keys go to the pack's base too, for the pack's tiles; until there is
+base firmware to pass them on, a pack still shows CH 1 to CH 4 whatever its keys are mixed by.
 
 To try it without boards, in a second terminal:
 

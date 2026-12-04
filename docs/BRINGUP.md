@@ -197,6 +197,18 @@ What I need back (paste the output):
    console shows `battery empty: cell … mV`. Back at 3.4 V it stays on. Send me the gauge's reading (`battery`) at
    3.25 V against the supply's own meter, so the threshold can be checked.
 
+### Key profiles
+
+One pack is enough: `radio sim` gives it a virtual base. (With two packs, run the same on the test base pack,
+`radio base`; it sends to the first pack that joined.)
+
+1. `radio say keys 5 2l 3t -`. The tiles read CH 5, CH 2, CH 3 and blank, with level bars on the first two only.
+   Keys 1 and 3 light dim white, keys 2 and 4 stay dark, and `radio` shows `keys 5, 2 listen, 3 talk, -`.
+2. Tap key 2: no red light, and the bottom line says "Listen only"; then the left dial sets key 2's level. Tap key 3:
+   it talks (red); tap again to stop. The right dial does nothing, since neither key 3 nor key 4 listens.
+3. Switch off and on: the tiles read the same from the start-up screen on, before the pack has joined anything.
+4. `radio say keys 1 2 3 4` puts the default back. A factory reset does too.
+
 ## Milestone 2 on two beltpacks: the radio link
 
 Both beltpacks run the normal firmware. Until the base station firmware exists, one of them acts as the base:

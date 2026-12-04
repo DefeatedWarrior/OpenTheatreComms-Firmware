@@ -320,7 +320,7 @@ void device_register(void)
         {.command = "pair", .help = "show or set the network this pack belongs to", .func = cmd_pair},
         {.command = "name", .help = "show or set this pack's own name ('name -' clears it)", .func = cmd_name},
         {.command = "setup", .help = "restart into setup mode (Wi-Fi hotspot and set-up pages)", .func = cmd_setup},
-        {.command = "factory_reset", .help = "erase settings, pairing and name, then restart", .func = cmd_factory_reset},
+        {.command = "factory_reset", .help = "erase settings, pairing, name and keys, then restart", .func = cmd_factory_reset},
     };
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) {
         ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));

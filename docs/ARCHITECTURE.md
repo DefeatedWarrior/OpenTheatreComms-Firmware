@@ -151,7 +151,9 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
 - **UI:** the logic and screens are `components/otc_ui`, portable C tested on the Mac; the UI task only reads the
   chips, feeds it, and carries out its answer. Talk and call go to the radio task through its queue (never
   waiting), levels go to the base as a LEVELS control message, and settings changed from the pack are in force at
-  once and written to NVS 2 s after the last change, so turning a dial does not write flash on every click. The
+  once and written to NVS 2 s after the last change, so turning a dial does not write flash on every click. A key
+  profile from the base (KEY_PROFILE) goes from the radio task's status onto the tiles and into NVS, written only
+  when it differs from the one kept, so the tiles are right from switch-on. The
   dials use the pulse counters (full quadrature, 2 counts a click). The screen is redrawn only when the picture
   changes, at most 10 times a second. Controls and lights: `docs/OPERATING.md`.
 - **Memory:** nothing is allocated once running. Opus states are static (15.3 kB encoder, 18.4 kB decoder), tasks and
@@ -217,8 +219,8 @@ The lock was never lost. **Flash writes are the one thing that can hold up the r
 turns the flash cache off while it erases or writes, and no task can run for up to 35 ms. Interrupt handlers in
 internal RAM keep running. With auto-suspend the chip pauses the erase whenever code needs the flash. ESP-IDF only
 allows that on flash chips it knows: on any other chip, start-up fails. So it stays off until the beltpack module's
-flash chip is checked (DECISIONS, "Flash writes and the radio"). Settings are the only writes, and only when someone
-changes one, so without auto-suspend a settings change can cost one or two frames.
+flash chip is checked (DECISIONS, "Flash writes and the radio"). Settings and a changed key profile are the only
+writes, and only when one changes, so without auto-suspend such a change can cost one or two frames.
 
 ### Radio task
 
@@ -286,9 +288,11 @@ meter, battery, signal and loss, and the mix time (last and longest in the last 
 pack's name and key profile (`POST /api/pack`), keyed by permanent ID because pack IDs change at each join:
 `Server.Configure` hands the change to the network goroutine, which applies it between frames, writes the whole set to
 the `-config` JSON file (a temporary file, then a rename, so a crash never leaves half a file), and applies it again
-to whichever pack ID each Roster maps that permanent ID to. Names go to the bases in a Config datagram once a second.
-No base firmware speaks this protocol yet (see Base station firmware); `otc-sim` stands in for one. Planned: key
-profiles on to the packs' screens, main and standby instances, programme feed.
+to whichever pack ID each Roster maps that permanent ID to. Names and key profiles go to the bases in a Config
+datagram once a second (a pack not set up gets the default it is mixed by), for the bases to pass on as NAME and
+KEY_PROFILE messages; `engine.KeyProfile` is `protocol.KeyProfile`, so what is mixed and what is sent cannot differ.
+No base firmware speaks this protocol yet (see Base station firmware); `otc-sim` stands in for one. Planned: main and
+standby instances, programme feed.
 
 ## Where the code is
 

@@ -381,6 +381,15 @@ addresses, and the netlist confirms them.
   profile in its own mix at once, so there is nothing to acknowledge; names reach the packs through their base, sent
   whole once a second. A spare pack swapped in has another MAC, so it is given the same settings on the page. The web
   handler never touches the engine: changes go to the network goroutine through a channel and run between frames.
+- **2026-12-04. Key profiles reach the pack as one byte per key.** KEY_PROFILE (0x10) is 4 bytes: channel in bits 0–3,
+  talks (bit 4), listens (bit 5). It fits any control block, and the server's Config datagram carries the same bytes,
+  so a base passes them on without knowing what they mean. A key that does neither has no channel, so no separate
+  "unused" mark is needed. The pack keeps the last profile in NVS (the brief: "pushed to packs and saved in their
+  NVS"), writing only when it changes, since a base gives it again at every join. On the pack, a key that may not
+  talk is treated as Off for talking and calling, which keeps its light from claiming a talk the server would not mix;
+  a key that does not listen shows no level and its dial skips it, since its level would change nothing. Pressing a
+  listen-only key says "Listen only" for 2 s, as a locked pack says "Locked". These pack behaviours are my reading of
+  the brief, for Will to change.
 
 ## 4. Waiting on Will
 

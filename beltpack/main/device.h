@@ -9,7 +9,7 @@
  *   Key profile  each key's channel, and whether it talks and listens there, as a base last
  *                gave it (protocol.h), so the tiles are right from switch-on.
  *   Setup mode   a restart into the Wi-Fi set-up mode (setup_mode.c) instead of the show.
- *   Factory reset  everything in NVS erased (settings, pairing, name), then a restart.
+ *   Factory reset  everything in NVS erased (settings, pairing, name, key profile), then a restart.
  */
 #ifndef DEVICE_H
 #define DEVICE_H

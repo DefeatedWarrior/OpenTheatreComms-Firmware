@@ -233,7 +233,14 @@ from zero when a pack joins. See `ctrl.h`.
 | 0x14 | Talk off | to pack |
 | 0x15 | Talkers | to pack |
 
-Payload formats for 0x02, 0x10 and 0x13 are defined in milestone 4.
+Payload formats for 0x02 and 0x13 are defined in milestone 4.
+
+**Key profile (0x10)**, 4 bytes, key 1 first: the key's channel (0 to 15, shown as CH 1 to CH 16) in bits 0–3, talks
+on it (bit 4), listens to it (bit 5); bits 6–7 are zero, or the message is refused. A key that neither talks nor
+listens has no channel. Until a pack is given one it uses key n on channel n-1, talking and listening; it keeps the
+last one given for the next switch-on. A key that may not talk neither talks nor calls (its bit never goes up in the
+uplink); the server mixes by the same profile in any case. `otc_key_profile_encode` and `_decode`, mirrored in
+`server/protocol` and checked against the `keyprofile` and `keyprofilebad` vectors.
 
 **Name (0x12)**, 1 to 12 bytes of printable ASCII, no terminator: the pack's name for this show ("DSM",
 "FLY L"). The pack shows it in place of its number (the first 10 characters fit the status bar). An empty payload
@@ -291,15 +298,16 @@ on to the pack as a TALKERS message whenever they change.
 permanent ID, since pack IDs are given out afresh at each join. Sent as a whole each time, so a lost one is put right
 by the next.
 
-**Config** (type 4, server to base, once a second): one entry per pack in that base's latest Roster: pack ID, name
-length (0 to 12), then the name (printable ASCII; empty when none is set). The base is to pass a pack its name in a
-NAME message (0x12) whenever it differs from the one last sent, so the pack shows it on its top line.
+**Config** (type 4, server to base, once a second): one entry per pack in that base's latest Roster: pack ID, its
+key profile (the 4 bytes of a KEY_PROFILE message: as set on the server's page, else the default the server mixes
+it by), name length (0 to 12), then the name (printable ASCII; empty when none is set). The base is to pass each on
+to the pack, in a KEY_PROFILE (0x10) and a NAME (0x12) message, whenever it differs from the one last sent, so the
+pack's tiles show its channels and its top line its name.
 
 What changes rarely travels as state in every datagram rather than as messages, so a lost datagram costs nothing
 the next one does not put right, and nothing needs acknowledging. A full datagram is 852 bytes, inside any
 network's MTU. The server mixes a frame as soon as every base heard from in
 the last second has sent its Up for it, or 6 ms after the first arrived; an Up later than that is counted as late
-and dropped. A pack's key profile is applied in the server's mix; sending it on to the pack (KEY_PROFILE, 0x10), so
-its tiles show the right channel numbers, is still to come. Tests: `server/wire` (round trips,
+and dropped. No base firmware speaks this yet; `server/sim` stands in for one. Tests: `server/wire` (round trips,
 truncation, fuzzing) and `server/serve` (a simulated base against the real server on the loopback).
 
