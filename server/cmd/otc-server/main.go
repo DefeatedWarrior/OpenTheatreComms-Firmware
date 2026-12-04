@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
+	"syscall"
 	"time"
 
 	"opentheatrecomms/server/engine"
@@ -41,13 +43,17 @@ func main() {
 	log.Printf("otc-server: listening on %v (Opus %s)", srv.Addr(), opus.Version())
 	if *page != "" {
 		go func() {
-			log.Printf("web page on http://localhost%s", *page)
+			host := *page
+			if strings.HasPrefix(host, ":") {
+				host = "localhost" + host
+			}
+			log.Printf("web page on http://%s", host)
 			if err := http.ListenAndServe(*page, web.Handler(srv)); err != nil {
 				log.Printf("web page: %v", err)
 			}
 		}()
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // Ctrl-C; kill, systemd
 	defer stop()
 	if err := srv.Run(ctx); err != nil {
 		log.Fatal(err)
