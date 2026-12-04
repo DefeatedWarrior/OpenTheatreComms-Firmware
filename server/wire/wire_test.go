@@ -112,10 +112,21 @@ func TestRoster(t *testing.T) {
 }
 
 func TestConfig(t *testing.T) {
-	sts := []Setting{{PackID: 1, Name: "DSM"}, {PackID: 9, Name: ""}, {PackID: 254, Name: "FLY L 123456"}}
+	odd := protocol.DefaultKeyProfile
+	odd[1] = protocol.KeyProfile{Channel: 15, Listen: true} // listen only
+	odd[2] = protocol.KeyProfile{Channel: 4, Talk: true}    // talk only
+	odd[3] = protocol.KeyProfile{Channel: 9}                // no channel
+	sts := []Setting{{PackID: 1, Keys: odd, Name: "DSM"}, {PackID: 9, Keys: protocol.DefaultKeyProfile, Name: ""},
+		{PackID: 254, Name: "FLY L 123456"}}
 	b, err := AppendConfig(nil, Header{NetID: 3, CellID: 2, Frame: 5}, sts)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := HdrBytes + 3*ConfigEntry + 3 + 0 + 12; len(b) != want {
+		t.Errorf("%d bytes, want %d", len(b), want)
+	}
+	if e := b[HdrBytes:]; e[0] != 1 || !bytes.Equal(e[1:5], []byte{0x30, 0x2f, 0x14, 0x09}) || e[5] != 3 {
+		t.Errorf("first entry % x", e[:ConfigEntry])
 	}
 	h, got, err := ParseConfig(b, nil)
 	if err != nil || h.Type != TypeConfig || len(got) != 3 || got[0] != sts[0] || got[1] != sts[1] || got[2] != sts[2] {
@@ -126,6 +137,21 @@ func TestConfig(t *testing.T) {
 			t.Errorf("name %q encoded", bad)
 		}
 	}
+	far := protocol.DefaultKeyProfile
+	far[0].Channel = protocol.Channels
+	if _, err := AppendConfig(nil, Header{}, []Setting{{PackID: 1, Keys: far}}); err == nil {
+		t.Error("channel 17 encoded")
+	}
+	for i := 1; i < 5; i++ { // a reserved bit in any key's byte
+		c := bytes.Clone(b)
+		c[HdrBytes+i] |= 0x40
+		if _, _, err := ParseConfig(c, nil); err == nil {
+			t.Errorf("reserved bit in key %d parsed", i)
+		}
+	}
+	if _, _, err := ParseConfig(b[:len(b)-1], nil); err == nil {
+		t.Error("a short Config parsed")
+	}
 }
 
 func FuzzParse(f *testing.F) {
@@ -133,6 +159,8 @@ func FuzzParse(f *testing.F) {
 	f.Add(good)
 	down, _ := AppendDown(nil, Header{Frame: 2}, []Down{{PackID: 3, Audio: []byte{4}}})
 	f.Add(down)
+	config, _ := AppendConfig(nil, Header{Frame: 3}, []Setting{{PackID: 4, Keys: protocol.DefaultKeyProfile, Name: "DSM"}})
+	f.Add(config)
 	f.Fuzz(func(t *testing.T, b []byte) {
 		if h, ups, err := ParseUp(b, nil); err == nil {
 			again, err := AppendUp(nil, h, ups)

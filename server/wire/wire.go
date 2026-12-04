@@ -15,6 +15,8 @@ package wire
 import (
 	"encoding/binary"
 	"errors"
+
+	"opentheatrecomms/server/protocol"
 )
 
 const (
@@ -30,12 +32,13 @@ const (
 	TypeUp     = 1
 	TypeDown   = 2
 	TypeRoster = 3 // base to server, once a second and when a pack joins or leaves
-	TypeConfig = 4 // server to base, once a second: each pack's name
+	TypeConfig = 4 // server to base, once a second: each pack's keys and name
 
 	NameMax = 12 // protocol: a NAME message's payload
 
 	RosterEntry = 1 + UIDBytes
 	UIDBytes    = 6
+	ConfigEntry = 1 + protocol.KeyProfileBytes + 1 // bytes before the name
 )
 
 var ErrBad = errors.New("wire: not a valid datagram")
@@ -258,10 +261,12 @@ func ParseRoster(b []byte, members []Member) (Header, []Member, error) {
 	return h, members, nil
 }
 
-// Setting is what the server wants a pack to have: for now its name, which the base sends on as
-// a NAME message whenever it differs from what the pack was last given ("" clears it).
+// Setting is what the server wants a pack to have: its keys, which the base sends on as a
+// KEY_PROFILE message, and its name, as a NAME message ("" clears it), each whenever it
+// differs from what the pack was last given.
 type Setting struct {
 	PackID uint8
+	Keys   [protocol.NumKeys]protocol.KeyProfile
 	Name   string // printable ASCII, at most NameMax bytes
 }
 
@@ -290,7 +295,12 @@ func AppendConfig(out []byte, h Header, settings []Setting) ([]byte, error) {
 		if !packOK(st.PackID) || !nameOK(st.Name) {
 			return out[:start], ErrBad
 		}
-		out = append(out, st.PackID, byte(len(st.Name)))
+		var err error
+		out = append(out, st.PackID)
+		if out, err = protocol.AppendKeyProfile(out, &st.Keys); err != nil {
+			return out[:start], ErrBad
+		}
+		out = append(out, byte(len(st.Name)))
 		out = append(out, st.Name...)
 	}
 	return out, nil
@@ -305,15 +315,20 @@ func ParseConfig(b []byte, settings []Setting) (Header, []Setting, error) {
 	settings = settings[:0]
 	p := b[HdrBytes:]
 	for i := 0; i < n; i++ {
-		if len(p) < 2 || !packOK(p[0]) || int(p[1]) > NameMax || len(p) < 2+int(p[1]) {
+		if len(p) < ConfigEntry || !packOK(p[0]) {
 			return h, settings[:0], ErrBad
 		}
-		st := Setting{PackID: p[0], Name: string(p[2 : 2+int(p[1])])}
+		keys, err := protocol.DecodeKeyProfile(p[1 : 1+protocol.KeyProfileBytes])
+		name := int(p[ConfigEntry-1])
+		if err != nil || name > NameMax || len(p) < ConfigEntry+name {
+			return h, settings[:0], ErrBad
+		}
+		st := Setting{PackID: p[0], Keys: keys, Name: string(p[ConfigEntry : ConfigEntry+name])}
 		if !nameOK(st.Name) {
 			return h, settings[:0], ErrBad
 		}
 		settings = append(settings, st)
-		p = p[2+int(p[1]):]
+		p = p[ConfigEntry+name:]
 	}
 	if len(p) != 0 {
 		return h, settings[:0], ErrBad

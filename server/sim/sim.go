@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"opentheatrecomms/server/opus"
+	"opentheatrecomms/server/protocol"
 	"opentheatrecomms/server/wire"
 )
 
@@ -38,13 +39,15 @@ type Config struct {
 // PackReport is what one pack saw.
 type PackReport struct {
 	ID            uint8
-	Downlinks     int    // came back for the frame they were meant for
-	Late          int    // came back for a frame already past
-	HeardOthers   int    // frames with audio while another pack was talking
-	OthersTalking int    // frames another pack was talking (the most it could have heard)
-	HeardItself   int    // frames with audio while only it was talking: must be 0
-	Calls         int    // downlinks showing a call
-	Name          string // the latest name the server sent for it
+	Downlinks     int                                   // came back for the frame they were meant for
+	Late          int                                   // came back for a frame already past
+	HeardOthers   int                                   // frames with audio while another pack was talking
+	OthersTalking int                                   // frames another pack was talking (the most it could have heard)
+	HeardItself   int                                   // frames with audio while only it was talking: must be 0
+	Calls         int                                   // downlinks showing a call
+	Name          string                                // the latest name the server sent for it
+	Keys          [protocol.NumKeys]protocol.KeyProfile // and its keys
+	Configured    bool                                  // a Config datagram has named this pack
 }
 
 // Report is the whole run.
@@ -57,9 +60,13 @@ func (r Report) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d frames\n", r.Frames)
 	for _, p := range r.Packs {
-		fmt.Fprintf(&b, "pack %d: downlinks %d (%.1f %%), late %d | heard others %d of %d | heard itself %d | calls %d | name %q\n",
+		keys := "?"
+		if p.Configured {
+			keys = fmt.Sprintf("%v, %v, %v, %v", p.Keys[0], p.Keys[1], p.Keys[2], p.Keys[3])
+		}
+		fmt.Fprintf(&b, "pack %d: downlinks %d (%.1f %%), late %d | heard others %d of %d | heard itself %d | calls %d | name %q | keys %s\n",
 			p.ID, p.Downlinks, 100*float64(p.Downlinks)/float64(max(r.Frames, 1)), p.Late, p.HeardOthers,
-			p.OthersTalking, p.HeardItself, p.Calls, p.Name)
+			p.OthersTalking, p.HeardItself, p.Calls, p.Name, keys)
 	}
 	return b.String()
 }
@@ -166,7 +173,8 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 				}
 				for _, st := range g.settings {
 					if int(st.PackID) >= 1 && int(st.PackID) <= len(packs) {
-						packs[st.PackID-1].rep.Name = st.Name
+						r := &packs[st.PackID-1].rep
+						r.Name, r.Keys, r.Configured = st.Name, st.Keys, true
 					}
 				}
 				if g.settings != nil {

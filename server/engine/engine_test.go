@@ -170,7 +170,8 @@ func TestCallAndReply(t *testing.T) {
 	defer e.Close()
 	a, b, c := newTalker(t, 1, 440), newTalker(t, 2, 660), newTalker(t, 3, 880)
 	// Pack 3 listens to nothing pack 1 calls on.
-	p3 := Profile{{4, true, true}, {5, true, true}, {6, true, true}, {7, true, true}}
+	p3 := Profile{{Channel: 4, Talk: true, Listen: true}, {Channel: 5, Talk: true, Listen: true},
+		{Channel: 6, Talk: true, Listen: true}, {Channel: 7, Talk: true, Listen: true}}
 	run(t, e, 0, a.up(0, false), b.up(0, false), c.up(0, false))
 	e.SetProfile(PackKey{1, 3}, p3)
 	ua := a.up(0, false)

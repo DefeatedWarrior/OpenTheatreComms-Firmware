@@ -271,7 +271,8 @@ func (s *Server) applyProfiles() {
 	}
 }
 
-// sendConfig: each base gets its packs' names.
+// sendConfig: each base gets its packs' keys and names: for a pack set up on the page, what it
+// was given there; for any other, the default it is mixed by.
 func (s *Server) sendConfig() {
 	var out []byte
 	for cell, b := range s.bases {
@@ -280,7 +281,11 @@ func (s *Server) sendConfig() {
 		}
 		settings := make([]wire.Setting, 0, len(b.roster))
 		for id, uid := range b.roster {
-			settings = append(settings, wire.Setting{PackID: id, Name: s.config[uidString(uid)].Name})
+			st := wire.Setting{PackID: id, Keys: engine.DefaultProfile}
+			if c, ok := s.config[uidString(uid)]; ok {
+				st.Keys, st.Name = c.Profile, c.Name
+			}
+			settings = append(settings, st)
 		}
 		sort.Slice(settings, func(i, j int) bool { return settings[i].PackID < settings[j].PackID })
 		var err error

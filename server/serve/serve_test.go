@@ -9,6 +9,7 @@ import (
 
 	"opentheatrecomms/server/engine"
 	"opentheatrecomms/server/opus"
+	"opentheatrecomms/server/protocol"
 	"opentheatrecomms/server/sim"
 )
 
@@ -114,6 +115,13 @@ func TestConfigure(t *testing.T) {
 	<-done
 	if rep.Packs[1].Name != "DSM" || rep.Packs[0].Name != "" {
 		t.Errorf("names at the base: %q, %q", rep.Packs[0].Name, rep.Packs[1].Name)
+	}
+	// Keys too: pack 2's as set, the others the default they are mixed by.
+	if !rep.Packs[1].Configured || rep.Packs[1].Keys != [protocol.NumKeys]protocol.KeyProfile(keys) {
+		t.Errorf("pack 2's keys at the base: %v (configured %v), want %v", rep.Packs[1].Keys, rep.Packs[1].Configured, keys)
+	}
+	if !rep.Packs[0].Configured || rep.Packs[0].Keys != protocol.DefaultKeyProfile {
+		t.Errorf("pack 1's keys at the base: %v, want the default", rep.Packs[0].Keys)
 	}
 	again, _ := New("127.0.0.1:0", eng)
 	again.ConfigPath = path

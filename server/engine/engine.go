@@ -16,6 +16,7 @@ import (
 
 	"opentheatrecomms/server/mix"
 	"opentheatrecomms/server/opus"
+	"opentheatrecomms/server/protocol"
 	"opentheatrecomms/server/wire"
 )
 
@@ -27,18 +28,15 @@ const (
 	callHoldFrames = 25  // a call shows for at least 0.5 s after the double-tap
 )
 
-// KeyProfile is what one talk key does.
-type KeyProfile struct {
-	Channel uint8 // 0..15
-	Talk    bool
-	Listen  bool
-}
+// KeyProfile is what one talk key does: the air protocol's, so the profile mixed by is the one
+// the pack is sent.
+type KeyProfile = protocol.KeyProfile
 
 // Profile is a pack's four keys.
 type Profile [Keys]KeyProfile
 
 // DefaultProfile: key n talks and listens on channel n-1.
-var DefaultProfile = Profile{{0, true, true}, {1, true, true}, {2, true, true}, {3, true, true}}
+var DefaultProfile = Profile(protocol.DefaultKeyProfile)
 
 // PackKey names a pack: pack IDs are given out per cell.
 type PackKey struct {
