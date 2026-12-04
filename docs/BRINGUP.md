@@ -185,6 +185,18 @@ What I need back (paste the output):
 7. `radio sim`, `radio talk 1`, then after a minute `radio` and `stats`: whether you hear yourself through the link,
    and the counters.
 
+### Pairing, setup at switch-on and the battery cut
+
+1. **Pairing:** on one pack, `radio base`, then `radio pair`. On the other, Menu > **Pair to base**, Function. Both
+   show the same 4-digit code (the base pack prints it on the console); hold Function on the new pack. It says
+   "Paired" and joins. `pair` on its console then shows the base pack's network.
+2. **Setup at switch-on:** hold Menu, press the side button, keep holding Menu until it buzzes: the setup screen with
+   the QR code appears.
+3. **Battery cut,** with a bench supply on J11 instead of a cell (fit R5, no NTC) and USB unplugged: set 3.6 V, then
+   lower it to 3.25 V. Within about 12 s the screen says "Battery empty", it buzzes and the pack switches off. The
+   console shows `battery empty: cell … mV`. Back at 3.4 V it stays on. Send me the gauge's reading (`battery`) at
+   3.25 V against the supply's own meter, so the threshold can be checked.
+
 ## Milestone 2 on two beltpacks: the radio link
 
 Both beltpacks run the normal firmware. Until the base station firmware exists, one of them acts as the base:

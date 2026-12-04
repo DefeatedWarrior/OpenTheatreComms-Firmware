@@ -356,6 +356,16 @@ addresses, and the netlist confirms them.
   be tried end to end by a script. A test aid like `radio talk`; anyone with the USB cable can already erase the
   pack.
 
+- **2026-12-04. Switching off before the cell is flat.** The brief asks for a clean switch-off before cutoff. The
+  3.3 V regulator (TLV75733) is fed from the cell through a P-FET, so below about 3.4 V its output starts to sag and
+  the cell's protection cuts far lower; the pack switches itself off when the gauge reads under 3.30 V for 10 s
+  without a break. The 10 s ride out the dips of radio transmit bursts. Never on USB power. A reading under 2.5 V is
+  taken as a gauge fault and ignored, so a faulty gauge can never end a show. The threshold is a setting (`off_mv`,
+  3.00 to 3.60 V) as the brief wants thresholds adjustable; to be checked against a real cell's discharge curve.
+- **2026-12-04. Maintenance mode at switch-on.** The brief's "boot with a button held" is Menu held while switching
+  on, for a second: Back already leaves setup mode, Function is Reply, and a talk key held at switch-on is too
+  easy by accident. A buzz says it worked. It is the same setup mode as Menu > Setup mode.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

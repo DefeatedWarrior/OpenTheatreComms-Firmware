@@ -17,6 +17,7 @@ How to use the system during a show. Grows as each part is built; today it cover
 | Back | In the menu: back a step. Otherwise: forget the last caller |
 | Back and Menu, held together for a second | Lock or unlock. Locked, the dials, Menu and Back do nothing (a padlock shows); talk keys and Reply still work |
 | Side button | Tap: flashlight. Hold 1.5 s until it buzzes, then let go: off |
+| Menu, held while switching on | Start in setup mode (below): keep holding Menu until it buzzes, about a second |
 
 A corner triangle on a key's tile shows which key each dial sets. Turning a dial shows the level on the bottom line
 and outlines that key's tile; holding Menu and turning shows the volume across the screen.
@@ -61,8 +62,8 @@ typed in setup mode or on the console (below), for a base that has no pairing mo
 For things easier done from a phone: the pack's name, every setting, pairing it to a network, a firmware update, and
 its status. No audio or radio while in it.
 
-1. Menu > **Setup mode**, hold **Function** 2 s. The pack restarts and shows a QR code, a Wi-Fi name (OTC-xxxxxx) and
-   a password. The password is new every time.
+1. Menu > **Setup mode**, hold **Function** 2 s; or hold **Menu** while switching the pack on, until it buzzes. The
+   pack shows a QR code, a Wi-Fi name (OTC-xxxxxx) and a password. The password is new every time.
 2. Scan the QR code with the phone's camera, or join that Wi-Fi network and type the password. The set-up page
    opens by itself; if not, go to **http://10.0.0.1**.
 3. **Name:** shown on the pack until the base gives it one. **Settings:** every stored setting, with its range.
@@ -108,3 +109,11 @@ The console has the same: `pair`, `name`, `setup`, `factory_reset yes`. For test
 | Right status, amber | Charging |
 | Right status, green | Charged (on USB) |
 | Right status, red flashing | Battery under 15 % |
+
+### Battery
+
+The status bar shows the charge, and Info shows the hours left at the present drain. Under 15 % the right status
+light flashes red. When the cell stays below 3.30 V for 10 seconds the pack says "Battery empty", keeps any level
+or setting just changed, buzzes once and switches itself off, before the cell's own protection would cut it dead.
+It never does this on USB power. Switched on again with a flat cell, it runs about 10 seconds and switches off
+again. The threshold is "Switch off when the battery is below" under Advanced in setup mode (3.00 to 3.60 V).

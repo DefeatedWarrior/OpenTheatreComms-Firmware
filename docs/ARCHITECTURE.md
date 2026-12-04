@@ -3,8 +3,8 @@
 The living description of how OpenTheatreComms works and where each part lives in the code. `DECISIONS.md` records why;
 `PROTOCOL.md` has the packet formats; `BRINGUP.md` is the hands-on guide.
 
-**Status key:** *built* means written and compiling; *tested on the Mac* means it also has passing unit tests; nothing
-has run on real hardware yet.
+**Status key:** *built* means written and compiling; *tested on the Mac* means it also has passing unit tests; *runs on
+the pack* means it has run on the first assembled beltpack (from 2026-12-03).
 
 ## The three parts
 
@@ -174,8 +174,10 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
   (`components/otc_ui`, `ui_setup.c`). This mode uses the heap freely; Wi-Fi and lwIP buffers are in PSRAM.
 - **Flash:** `beltpack/partitions.csv`: NVS at 0x9000 (where the single-app table had it), two 3 MB app slots with
   rollback. A new firmware is on trial until it has run 10 s in the show (`main.c`).
-- **Power:** the bootloader raises PWR_HOLD (`boot/pwr_hold`), the app latches it. Side button: tap = flashlight,
-  hold = off.
+- **Power:** the bootloader raises PWR_HOLD (`boot/pwr_hold`), the app latches it (`device_power_hold`). Side
+  button: tap = flashlight, hold = off. The UI task feeds each gauge reading (every 2 s) to the battery guard
+  (`common/src/battery.c`): below the `off_mv` setting for 10 s, off USB, it shows "Battery empty", saves what the
+  dials changed and calls `device_power_off`. Menu held for a second at switch-on starts setup mode (`main.c`).
 - **Settings:** a table in `beltpack/main/pack_settings.c` (name, allowed values, default), kept in NVS by
   `components/otc_settings` and loaded before audio starts. A stored value the firmware no longer allows falls back
   to its default; a broken store means defaults, not a pack that will not start. Written only when someone changes a
@@ -288,7 +290,7 @@ for walk tests.
 | `boot/pwr_hold/` | Bootloader hook that raises PWR_HOLD | Built |
 | `bringup/beltpack_test/`, `bringup/base_test/` | Board test apps | Built; `beltpack_test` runs on a bare ESP32-S3 |
 | `server/` | Go mixer server: so far the protocol, mixer and Opus packages | Tested against the C vectors, fuzzed |
-| `beltpack/` | Beltpack firmware: audio, radio task, settings, console | Built. Milestone 1 parts run on a bare ESP32-S3; the radio task has not run on a chip yet (the virtual base is tested on the Mac) |
+| `beltpack/` | Beltpack firmware: audio, radio task, UI, settings, setup mode, pairing, power, console | Runs on the pack: audio, UI, setup mode, and the radio task against the virtual base (pairing included). The radio task on the LR2021 against another board is still to be measured (milestone 2) |
 | `tools/host_test.sh` | Builds and runs every Mac test | |
 
 ## Building and testing
