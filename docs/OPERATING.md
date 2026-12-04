@@ -76,8 +76,9 @@ its status. No audio or radio while in it.
 4. **Network pairing**, by hand: the network ID and 32-digit key from the base. "Make a new network" makes a fresh
    key and shows it once, for pairing other packs to this one when it is a test base. Used from the next restart.
    **Pair to base** in the pack's menu is easier.
-5. **Firmware update:** choose `beltpack.bin` and Install. The pack checks it is a beltpack image, restarts into it,
-   and keeps it once it has run 10 s; a firmware that cannot start is replaced by the old one at the next start.
+5. **Firmware update:** choose the release's `opentheatrecomms-beltpack-<version>-ota.bin` (or `beltpack.bin` from
+   your own build) and Install. The pack checks it is a beltpack image, restarts into it, and keeps it once it has
+   run 10 s; a firmware that cannot start is replaced by the old one at the next start.
 6. **Done** restarts into the show. So does holding **Back** for 2 s on the pack, any reset, or 15 minutes with no
    phone connected.
 
