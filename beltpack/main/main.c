@@ -52,34 +52,6 @@ static adc_cali_handle_t adc_cal;
 static int jack_mv;
 static bool jack_present; /* jack sense's verdict: a 3.5 mm headset with a mic is plugged in */
 
-/* --- power --- */
-
-static void power_hold(bool on)
-{
-    if (on) {
-        gpio_set_level(BP_GPIO_PWR_HOLD, 1);
-        const gpio_config_t cfg = {.pin_bit_mask = BIT64(BP_GPIO_PWR_HOLD), .mode = GPIO_MODE_INPUT_OUTPUT};
-        gpio_config(&cfg);
-        gpio_set_level(BP_GPIO_PWR_HOLD, 1);
-        gpio_hold_en(BP_GPIO_PWR_HOLD); /* stays high through a restart or a re-flash */
-    } else {
-        gpio_hold_dis(BP_GPIO_PWR_HOLD);
-        gpio_set_level(BP_GPIO_PWR_HOLD, 0);
-    }
-}
-
-static void power_off(void)
-{
-    ESP_LOGI(TAG, "switching off");
-    audio_set(AUDIO_SET_LOOP, AUDIO_LOOP_OFF);
-    audio_set(AUDIO_SET_SIDETONE, 0);
-    gpio_set_level(BP_GPIO_FLASHLIGHT, 0);
-    vTaskDelay(pdMS_TO_TICKS(100));
-    power_hold(false);
-    /* The regulator stays on while the button is still held; it drops when it is let go. */
-    vTaskDelay(portMAX_DELAY);
-}
-
 /* --- console --- */
 
 static double dbfs(double mean_square)
@@ -256,7 +228,7 @@ static int cmd_off(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
-    power_off();
+    device_power_off();
     return 0;
 }
 
@@ -344,7 +316,7 @@ static void button_poll(uint32_t now_ms)
         gpio_set_level(BP_GPIO_VIBRATION, 0);
     } else if (!pressed && down) {
         if (off_pending) {
-            power_off();
+            device_power_off();
         } else if (now_ms - down_at <= BUTTON_TAP_MAX_MS) {
             lamp = !lamp;
             gpio_set_level(BP_GPIO_FLASHLIGHT, lamp);
@@ -353,9 +325,31 @@ static void button_poll(uint32_t now_ms)
     down = pressed;
 }
 
+/* Menu held while the pack is switched on, for a second: start in setup mode (the brief's
+ * maintenance mode, docs/OPERATING.md). Only waits when Menu is down at the first look. */
+#define SETUP_HOLD_MS 1000
+
+static bool menu_held_at_start(void)
+{
+    for (uint32_t waited = 0;; waited += 20) {
+        uint16_t pins;
+        if (otc_tca9555_read(&exp_main, &pins) != OTC_OK || ((pins >> BP_MAIN_BTN_MENU) & 1u)) {
+            return false; /* not pressed, let go, or no expander */
+        }
+        if (waited >= SETUP_HOLD_MS) {
+            gpio_set_level(BP_GPIO_VIBRATION, 1); /* a buzz: setup mode it is, let go */
+            vTaskDelay(pdMS_TO_TICKS(150));
+            gpio_set_level(BP_GPIO_VIBRATION, 0);
+            ESP_LOGI(TAG, "Menu held at start: setup mode");
+            return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
 void app_main(void)
 {
-    power_hold(true); /* first: the user may be letting go of the button already */
+    device_power_hold(true); /* first: the user may be letting go of the button already */
 
     const gpio_config_t outputs = {
         .pin_bit_mask = BIT64(BP_GPIO_VIBRATION) | BIT64(BP_GPIO_FLASHLIGHT) | BIT64(BP_GPIO_ANT_SWITCH),
@@ -387,7 +381,7 @@ void app_main(void)
     pack_settings_init();
     device_init();
 
-    if (device_setup_requested()) {
+    if (device_setup_requested() || menu_held_at_start()) {
         /* Setup mode: no audio or radio, the hotspot instead (setup_mode.c). */
         setup_mode_start(&bus, &exp_main);
         start_console(false);
