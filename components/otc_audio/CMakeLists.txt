@@ -35,6 +35,8 @@ foreach(t codec jitter mix limiter)
     target_link_libraries(test_${t} PRIVATE otc_audio m)
     target_include_directories(test_${t} PRIVATE ../../common/test)
     target_compile_options(test_${t} PRIVATE -Wall -Wextra -Werror)
+    # The tests' tones use M_PI, which glibc hides in strict C11 (macOS always has it).
+    target_compile_definitions(test_${t} PRIVATE _DEFAULT_SOURCE)
     add_test(NAME ${t} COMMAND test_${t})
 endforeach()
 
