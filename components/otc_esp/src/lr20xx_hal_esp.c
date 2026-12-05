@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #include "lr20xx_hal.h"
 #include "otc/esp_radio_hal.h"
+#include "soc/soc_caps.h"
 
 /* Commands answer in microseconds; calibration and start-up take tens of milliseconds. */
 #define BUSY_TIMEOUT_US 1000000
@@ -60,9 +61,11 @@ esp_err_t otc_lr20xx_hal_init(otc_lr20xx_hal_t *hal, const otc_lr20xx_hal_config
             .sclk_io_num = cfg->gpio_sck,
             .quadwp_io_num = -1,
             .quadhd_io_num = -1,
-            .max_transfer_sz = OTC_LR20XX_HAL_BUFFER,
+            .max_transfer_sz = SOC_SPI_MAXIMUM_BUFFER_SIZE,
         };
-        err = spi_bus_initialize(cfg->host, &bus, SPI_DMA_CH_AUTO);
+        /* No DMA: it added about 8 us to every transaction (DECISIONS.md, 2026-12-05). transfer()
+         * splits anything longer than the SPI unit's own 64-byte buffer. */
+        err = spi_bus_initialize(cfg->host, &bus, SPI_DMA_DISABLED);
     }
     if (err == ESP_OK) {
         err = add_device(hal);
@@ -118,16 +121,18 @@ static bool ready(otc_lr20xx_hal_t *hal)
     return wait_not_busy(hal);
 }
 
-/* One NSS-low period: clock out `len` bytes from hal->tx, capturing the reply in hal->rx. */
+/* One NSS-low period: clock out `len` bytes from hal->tx, capturing the reply in hal->rx. The
+ * bus has no DMA, so the SPI unit moves at most 64 bytes a transaction: longer transfers go in
+ * pieces while NSS stays low, which the radio does not mind (DECISIONS.md, 2026-12-05). */
 static bool transfer(otc_lr20xx_hal_t *hal, size_t len)
 {
-    spi_transaction_t t = {
-        .length = len * 8,
-        .tx_buffer = hal->tx,
-        .rx_buffer = hal->rx,
-    };
+    esp_err_t err = ESP_OK;
     gpio_set_level(hal->gpio_nss, 0);
-    esp_err_t err = spi_device_polling_transmit(hal->dev, &t);
+    for (size_t at = 0; at < len && err == ESP_OK; at += SOC_SPI_MAXIMUM_BUFFER_SIZE) {
+        size_t n = len - at < SOC_SPI_MAXIMUM_BUFFER_SIZE ? len - at : SOC_SPI_MAXIMUM_BUFFER_SIZE;
+        spi_transaction_t t = {.length = n * 8, .tx_buffer = hal->tx + at, .rx_buffer = hal->rx + at};
+        err = spi_device_polling_transmit(hal->dev, &t);
+    }
     gpio_set_level(hal->gpio_nss, 1);
     return err == ESP_OK;
 }
