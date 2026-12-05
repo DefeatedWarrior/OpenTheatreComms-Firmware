@@ -472,6 +472,17 @@ static void test_screens(void)
     dump("named pack, pack 7 talking on key 2");
     otc_ui_draw(&ui, &fb);
     CHECK(lit(&fb, 0, 56, OTC_FB_WIDTH, 8) > 20);
+    /* On USB: the trident left of "93%" (17 pixels wide, ending 2 left of the battery). */
+    st.battery_pct = 93;
+    st.usb = true;
+    run(OTC_UI_TICK_MS);
+    otc_ui_draw(&ui, &fb);
+    dump("on USB at 93 %");
+    CHECK(lit(&fb, OTC_FB_WIDTH - 16 - 17 - 2 - 7, 0, 7, 7) == 19);
+    st.usb = false;
+    run(OTC_UI_TICK_MS);
+    otc_ui_draw(&ui, &fb);
+    CHECK(lit(&fb, OTC_FB_WIDTH - 16 - 17 - 2 - 7, 0, 7, 7) == 0);
     st.signal = 1;
     st.activity = 0;
     st.hours_left = 7;

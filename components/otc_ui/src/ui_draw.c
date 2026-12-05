@@ -117,22 +117,36 @@ static void status_bar(const otc_ui_t *ui, otc_fb_t *fb)
         static const char *const names[] = {"No radio", "Searching", "Joining", ""};
         otc_fb_text(fb, 0, 0, names[st->link], 1, true);
     }
-    /* Locked: a small padlock. */
-    if (ui->locked) {
-        otc_fb_rect(fb, 80, 3, 7, 5, true);
-        otc_fb_rect(fb, 81, 0, 5, 4, true);
-    }
-    /* Battery: an outline with a nub, filled to the charge. */
+    /* From the right: the battery, an outline with a nub filled to the charge; the charge; a USB
+     * mark while on USB power; a padlock when locked. Each goes left of the one before. */
     int x = W - 14;
     otc_fb_rect(fb, x, 0, 12, 7, true);
     otc_fb_fill(fb, x + 12, 2, 2, 3, true);
+    int left = x - 2;
     if (st->battery_pct >= 0) {
         otc_fb_fill(fb, x + 2, 2, st->battery_pct * 8 / 100, 3, true);
         snprintf(buf, sizeof buf, "%s%d%%", st->charging ? "+" : "", st->battery_pct);
-    } else {
-        snprintf(buf, sizeof buf, "%s", st->usb ? "USB" : "");
+        text_right(fb, left, 0, buf, true);
+        left -= text_width(buf, 1) + 2;
     }
-    text_right(fb, x - 2, 0, buf, true);
+    if (st->usb) {
+        /* The USB trident, 7 x 7. */
+        static const char *const mark[7] = {"...#...", "..###..", "#..#.##", "#..#.##",
+                                            ".#.#.#.", "..###..", "...#..."};
+        left -= 7;
+        for (int r = 0; r < 7; r++) {
+            for (int c = 0; c < 7; c++) {
+                if (mark[r][c] == '#') {
+                    otc_fb_pixel(fb, left + c, r, true);
+                }
+            }
+        }
+        left -= 2;
+    }
+    if (ui->locked) {
+        otc_fb_rect(fb, left - 7, 3, 7, 5, true);
+        otc_fb_rect(fb, left - 6, 0, 5, 4, true);
+    }
 }
 
 /* One key's tile: keys 1-2 down the left, 3-4 down the right. */
