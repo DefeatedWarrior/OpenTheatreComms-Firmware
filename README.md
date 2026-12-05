@@ -126,6 +126,9 @@ What has run on hardware and what has only been tested on the Mac is tracked par
 [ARCHITECTURE.md](docs/ARCHITECTURE.md#where-the-code-is); the bench checks still to do are in
 [BRINGUP.md](docs/BRINGUP.md).
 
+Features planned after the core system, from configuring everything at the base to pack keys that trigger QLab
+or Companion over OSC, are in [ROADMAP.md](docs/ROADMAP.md).
+
 ## 🌐 Install from your browser
 
 The [flasher](https://defeatedwarrior.github.io/flasher.html#beltpack) installs the latest release over USB from Chrome
@@ -218,6 +221,7 @@ apart.
 | [PROTOCOL.md](docs/PROTOCOL.md) | The radio frame, packet formats, joining, pairing, control messages, base-to-server datagrams |
 | [BRINGUP.md](docs/BRINGUP.md) | Testing a new board part by part, from the browser or a terminal |
 | [DECISIONS.md](docs/DECISIONS.md) | Why things are the way they are, dated |
+| [ROADMAP.md](docs/ROADMAP.md) | Features planned after the core system |
 
 ## 🚀 Making a release
 
