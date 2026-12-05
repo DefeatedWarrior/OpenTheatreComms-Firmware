@@ -66,19 +66,20 @@ def full(name):
     return "opentheatrecomms-%s-%s-full.bin" % (name, version)
 
 boards = [
-    {"board": "beltpack", "chip_family": "ESP32-S3",
+    {"board": "beltpack", "chip_family": "ESP32-S3", "name": "OpenTheatreComms beltpack firmware",
      "description": "OpenTheatreComms beltpack, main board v1: ESP32-S3 with 8 MB flash and 8 MB PSRAM",
      "full": full("beltpack"), "ota": "opentheatrecomms-beltpack-%s-ota.bin" % version},
-    {"board": "beltpack-test", "chip_family": "ESP32-S3",
+    {"board": "beltpack-test", "chip_family": "ESP32-S3", "name": "OpenTheatreComms beltpack hardware test",
      "description": "Hardware test for a beltpack (main board v1 with its top board): checks each part "
-                    "from a serial console. It replaces the beltpack firmware until that is installed again",
+                    "from a serial console. It replaces the beltpack firmware until that is installed again.",
      "full": full("beltpack-test")},
-    {"board": "base-test", "chip_family": "ESP32-P4",
+    {"board": "base-test", "chip_family": "ESP32-P4", "name": "OpenTheatreComms base station hardware test",
      "description": "Hardware test for a base station: the ESP32-P4-NANO on its carrier board, "
-                    "for an ESP32-P4 of revision 3.1 or later",
+                    "for an ESP32-P4 of revision 3.1 or later.",
      "full": full("base-test")},
     {"board": "base-test-rev1", "chip_family": "ESP32-P4",
-     "description": "Hardware test for a base station whose ESP32-P4 is revision 0.x or 1.x (older NANOs)",
+     "name": "OpenTheatreComms base station hardware test (ESP32-P4 revision 0.x or 1.x)",
+     "description": "Hardware test for a base station whose ESP32-P4 is revision 0.x or 1.x (older NANOs).",
      "full": full("base-test-rev1")},
 ]
 with open(os.path.join(out, "flasher.json"), "w") as f:
