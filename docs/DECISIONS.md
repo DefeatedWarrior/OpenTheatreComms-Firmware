@@ -471,6 +471,16 @@ addresses, and the netlist confirms them.
   setup mode. About 8 minutes in, the test base's USB stopped carrying data while its radio ran on, and esptool could
   not reach it either: not yet explained.
 
+- **2026-12-05. Wider slots: 10 packs a cell** (Will chose). The 480 us slots fitted one pack, not neighbours: after a
+  342 us uplink the base must read the packet and start its receiver again (160 us), and a downlink takes about 850 us
+  from the send command to the chip reporting it done. Of the options (every other slot, 6 a cell; the receiver left
+  running across the uplinks, untested; wider slots; a lower Opus rate) Will took wider slots, with a lower rate to be
+  judged by ear first. Uplinks are now 720 us and downlinks 860 us: 10 packs in 19.1 ms with the 2 ms mix gap, the last
+  pack's downlink about 450 us before it prepares for the next beacon. At 16 kb/s the slots would fit 11, at 12 kb/s
+  about 12 (estimates from the shorter packets). The slot times travel in the beacon, so the packs follow any change.
+  On the two packs: joined at the first request; over 27 s 1,370 uplinks, none skipped, no beacon or downlink lost,
+  arrivals -3..+4 us. Neighbouring uplinks need a third pack to test.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm
@@ -478,10 +488,4 @@ addresses, and the netlist confirms them.
    is 2.67 MHz wide, so 1.5 MHz spacing overlaps neighbouring channels. Harmless with one base. With several, the
    choice is about 4 channels 2.75 MHz apart (918.4 to 926.65 MHz) or 7 overlapping ones: to decide before milestone 8.
 2. Test tone frequency: proceeding with 921.5 MHz, selectable (section 1 row 8).
-3. Slots for more than one pack. With the chip's measured start-up (section 3, 2026-12-05) the 480 us slots fit one
-   pack, not neighbours at full size. After a 72-byte uplink (342 us on air) the base cannot be listening again in
-   time for the next slot, since its receiver needs about 160 us to start. Back-to-back downlinks need about 850 us
-   each: SetTx, 342 us on air, the chip's 265 us, then preparing the next. Options: packs in every other slot (6 a
-   cell, nothing else changes); the receiver left running across the uplink slots, reading each packet while the
-   next arrives (to be tested); wider slots (fewer packs, or a shorter mix gap); smaller packets (a lower Opus rate);
-   or one downlink packet shared by several packs. Until this is chosen, the test base takes one pack.
+3. (Chosen 2026-12-05: wider slots, see section 3.)

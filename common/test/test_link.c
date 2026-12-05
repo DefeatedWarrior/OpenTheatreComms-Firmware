@@ -307,34 +307,36 @@ static void test_full_cell(void)
     for (int i = 0; i < MAX_PACKS; i++) {
         ppm[i] = (double)((i * 37) % 101) - 50.0;
     }
-    world(12, ppm);
+    /* As many packs as the default plan has slots, then one more. */
+    const int n = otc_cell_default_config().layout.n_slots;
+    world(n, ppm);
     /* Everyone switches on at once. */
     double t = 0, first_all = -1;
     for (; t < 10.0; t += 0.1) {
         run_s(0.1);
-        if (first_all < 0 && connected(12) == 12) {
+        if (first_all < 0 && connected(n) == n) {
             first_all = t + 0.1;
         }
     }
-    CHECK_EQ(connected(12), 12);
+    CHECK_EQ(connected(n), n);
     CHECK(first_all > 0 && first_all < 5.0);
     bool slot_taken[OTC_MAX_SLOTS] = {false};
     bool distinct = true;
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < n; i++) {
         distinct = distinct && !slot_taken[packs[i].link.slot];
         slot_taken[packs[i].link.slot] = true;
     }
     CHECK(distinct);
-    printf("  12 packs switched on together: all joined after %.1f s (%lu join collisions)\n", first_all,
+    printf("  %d packs switched on together: all joined after %.1f s (%lu join collisions)\n", n, first_all,
            (unsigned long)air.collisions);
-    /* A thirteenth finds the cell full: no join slot is opened for it. */
-    pack_init(&packs[12], 12, 10.0, KEY);
-    sim_add(&air, &packs[12].dev);
-    zero_counts(12);
+    /* One more finds the cell full: no join slot is opened for it. */
+    pack_init(&packs[n], n, 10.0, KEY);
+    sim_add(&air, &packs[n].dev);
+    zero_counts(n);
     run_s(5.0);
-    CHECK_EQ(packs[12].link.state, OTC_LINK_JOIN);
-    CHECK_EQ(packs[12].link.stats.joins_sent, 0);
-    for (int i = 0; i < 12; i++) {
+    CHECK_EQ(packs[n].link.state, OTC_LINK_JOIN);
+    CHECK_EQ(packs[n].link.stats.joins_sent, 0);
+    for (int i = 0; i < n; i++) {
         CHECK(packs[i].down_ok >= 249u);
     }
 }

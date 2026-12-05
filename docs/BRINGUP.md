@@ -241,8 +241,9 @@ Both beltpacks run the normal firmware. Until the base station firmware exists, 
 2. On the second, nothing: within a second or two its log says `connected to cell 1 as pack 1`. Type `radio talk 1`
    and talk: the first beltpack is not listening (it has no mic path as a base), but the second hears itself through
    the base.
-3. A third beltpack: not yet. Two packs in neighbouring slots don't both fit the radio's timing, and the slot plan
-   for several packs is still to be chosen (DECISIONS, "Waiting on Will").
+3. A third beltpack: the slot plan now gives each pack 720 µs up and 860 µs down, 10 a cell, so a third can join in
+   slot 1. That is the first test of the base turning round between neighbouring uplinks: `radio` on the base should
+   show no uplinks missed beyond the joins.
 
 What I need back:
 

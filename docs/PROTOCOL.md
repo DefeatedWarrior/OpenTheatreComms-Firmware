@@ -41,11 +41,11 @@ each slot starts. The default plan (`otc_cell_default_config`):
 |---|---|---|
 | Beacon | 900 µs | 256 µs on air, time for the pack to read it and prepare its join request (about 320 µs at the first SPI speed, less now), the 220 µs its radio takes to start sending, and margin |
 | Join | 400 µs | 120 µs on air, and time for the base to turn round to uplink slot 0: its receiver takes 160 µs to start |
-| Uplink, each of 12 | 480 µs | 342 µs on air, the receive guard and the timing error. Neighbouring slots at full size don't fit the radio's measured turnaround yet (DECISIONS.md, "Waiting on Will") |
+| Uplink, each of 10 | 720 µs | 342 µs on air and the timing error, then time for the base to read the packet and start its receiver again (160 µs) before the next slot's guard |
 | Mix gap | 2000 µs | The base or server mixes the previous frame's uplinks; see ARCHITECTURE.md, "Latency" |
-| Downlink, each of 12 | 480 µs | As the uplink |
+| Downlink, each of 10 | 860 µs | One whole send: the send command and the radio's start (180 µs), 342 µs on air, the chip's 255 µs before it reports the send done, and the next packet's preparation |
 
-That is 14.8 ms, leaving 5.2 ms idle. The radio timings are in DECISIONS.md (2026-12-05). A longer gap (up to 5.1 ms) is there for mixing in the same frame later.
+That is 19.1 ms, leaving 0.9 ms idle; the pack in the last slot has its downlink about 450 µs before it must get ready for the next beacon. Will chose wider slots over every other slot, a running receiver or a lower Opus rate (DECISIONS.md, 2026-12-05); the slot times travel in the beacon, so a different plan needs a base update only. A lower Opus rate would shorten both slots and fit 11 or 12 packs.
 
 ## Hopping
 

@@ -74,7 +74,7 @@ flowchart LR
 | **Mixer server** | Any Linux PC or Mac, Go | Decodes every pack, mixes each listener's mix-minus, owns the set-up and serves the web page |
 
 **On the air:** the LR2021 in FLRC mode at 2.6 Mb/s, hopping across 917–928 MHz every 20 ms frame
-(`beacon · join · an uplink per pack · mix gap · a downlink per pack`). The default plan fits 12 packs in 14.5 ms,
+(`beacon · join · an uplink per pack · mix gap · a downlink per pack`). The default plan fits 10 packs in 19.1 ms,
 with a 2 ms gap to mix. Audio is 16 kHz Opus, one 20 ms frame per packet, never resent; control messages ride in
 the same packets and are repeated until acknowledged. Every packet carries a tag from the network key, so strangers
 can't join. The details are in [PROTOCOL.md](docs/PROTOCOL.md).
@@ -108,7 +108,7 @@ key profile set on that page and kept by its permanent ID.
 | Part | State |
 |---|---|
 | Beltpack firmware | Runs on the pack: audio, UI, setup mode, pairing, and the radio task against a virtual base. The radio link between two boards is being measured (milestone 2) |
-| Link layer (`common/`) | Tested on the Mac through a simulated air: 12 packs join in 1.4 s, the link rides out 25 % loss and a base restart |
+| Link layer (`common/`) | Tested on the Mac through a simulated air: 10 packs join in 1.4 s, the link rides out 25 % loss and a base restart |
 | Base station firmware | The cell logic is written and tested on the Mac; the ESP32-P4 app is not started. Until then a beltpack can act as a test base (`radio base`) |
 | Mixer server | Runs; tested end to end against a simulated base on the loopback, at 0 and 10 % loss. No base firmware speaks to it yet |
 | Hardware | All six boards routed and DRC-clean: see [OpenTheatreComms-Beltpack](https://github.com/DefeatedWarrior/OpenTheatreComms-Beltpack) |

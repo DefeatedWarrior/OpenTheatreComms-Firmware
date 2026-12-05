@@ -22,7 +22,7 @@ the pack* means it has run on the first assembled beltpack (from 2026-12-03).
   `beacon | join | uplink per pack | mix gap | downlink per pack`.
 - The beacon carries the slot plan, so slot times can change on the base without touching the packs.
 - Audio is never resent. Control messages ride in the same packets and are repeated until acknowledged.
-- Packets are capped at 72 bytes (342 µs on air), 4 of them the security tag. The default plan fits 12 packs in 14.5 ms of the 20 ms frame,
+- Packets are capped at 72 bytes (342 µs on air), 4 of them the security tag. The default plan fits 10 packs in 19.1 ms of the 20 ms frame,
   with a 2 ms mix gap. Details: `PROTOCOL.md`.
 
 ### Link layer (`common/`, both ends)
@@ -42,7 +42,7 @@ through it:
 | Case | Result |
 |---|---|
 | Two packs, crystals +40 and −35 ppm, 10 s | Every uplink and downlink through, no beacon missed |
-| 12 packs switched on together | All joined after 1.4 s, despite 31 colliding join requests; a 13th sees the cell full |
+| 10 packs switched on together (the default plan's slots) | All joined after 1.4 s, despite 25 colliding join requests; an 11th sees the cell full |
 | 10 % and 25 % loss, 30 s | 90 % and 75 % of audio through, the link never dropped |
 | 20 control messages each way at 20 % loss | All arrived once, in order |
 | Base silent 2 s | Packs lose the lock, then go straight back to their slots |

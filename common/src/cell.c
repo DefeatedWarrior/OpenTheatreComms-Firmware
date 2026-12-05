@@ -9,9 +9,10 @@ otc_cell_config_t otc_cell_default_config(void)
 {
     return (otc_cell_config_t){
         .n_channels = OTC_BAND_DEFAULT_COUNT,
-        /* From the airtime at 2.6 Mb/s and the LR2021's measured start-up (PROTOCOL.md, "Frame"):
-         * 12 packs in 14.8 ms. */
-        .layout = {.beacon_us = 900, .join_us = 400, .up_us = 480, .gap_us = 2000, .down_us = 480, .n_slots = 12},
+        /* From the airtime at 2.6 Mb/s and the LR2021's measured timing (PROTOCOL.md, "Frame";
+         * DECISIONS.md, 2026-12-05): an uplink slot lets the base read the packet and restart its
+         * receiver before the next, a downlink slot holds one whole send. 10 packs in 19.1 ms. */
+        .layout = {.beacon_us = 900, .join_us = 400, .up_us = 720, .gap_us = 2000, .down_us = 860, .n_slots = 10},
         .sync_offset_us = OTC_AIR_SYNC_US,
         .rx_guard_us = 40,
         .rx_window_us = 40,
