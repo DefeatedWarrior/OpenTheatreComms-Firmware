@@ -1,10 +1,13 @@
 # Release builds and the browser flasher.
 #
-# Pushing a tag vX.Y.Z builds the beltpack with that version (tools/release.sh) and publishes a
-# GitHub Release with:
-#   opentheatrecomms-beltpack-<version>-full.bin  everything, flashed at 0x0 (wipes the pack)
-#   opentheatrecomms-beltpack-<version>-ota.bin   the app, for setup mode's Firmware update
-#   flasher.json                                  the board list for the flasher page
+# Pushing a tag vX.Y.Z builds the beltpack and the hardware test apps with that version
+# (tools/release.sh) and publishes a GitHub Release with:
+#   opentheatrecomms-beltpack-<version>-full.bin        everything, flashed at 0x0 (wipes the pack)
+#   opentheatrecomms-beltpack-<version>-ota.bin         the app, for setup mode's Firmware update
+#   opentheatrecomms-beltpack-test-<version>-full.bin   the beltpack hardware test
+#   opentheatrecomms-base-test-<version>-full.bin       the base station hardware test, ESP32-P4 rev 3.1 on
+#   opentheatrecomms-base-test-rev1-<version>-full.bin  the same for ESP32-P4 revisions 0.x and 1.x
+#   flasher.json                                        the image list for the flasher page
 #   SHA256SUMS.txt
 # Versions before 1.0, and any with a '-' (v1.0.0-rc.1), are published as pre-releases.
 #
@@ -87,7 +90,13 @@ jobs:
             echo "  firmware. On the pack, Menu > Setup mode; on the set-up page, Firmware update. The pack keeps"
             echo "  its settings and pairing, and goes back to its old firmware by itself if the new one can't start."
             echo
-            echo "\`SHA256SUMS.txt\` has the checksums; \`flasher.json\` lists the board for the browser flasher."
+            echo "- Hardware tests, for checking a newly built or repaired board part by part from a serial"
+            echo "  console (docs/BRINGUP.md): \`opentheatrecomms-beltpack-test-$VERSION-full.bin\` for a beltpack,"
+            echo "  \`opentheatrecomms-base-test-$VERSION-full.bin\` for a base station with an ESP32-P4 of revision"
+            echo "  3.1 or later, and \`opentheatrecomms-base-test-rev1-$VERSION-full.bin\` for revisions 0.x and 1.x."
+            echo "  The flasher installs them too, and its test console runs them in the browser."
+            echo
+            echo "\`SHA256SUMS.txt\` has the checksums; \`flasher.json\` lists the images for the browser flasher."
             echo "What has been checked on hardware so far is in the README's Status section."
           } > "$RUNNER_TEMP/notes.md"
 
