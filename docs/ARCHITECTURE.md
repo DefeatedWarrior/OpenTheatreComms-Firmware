@@ -226,10 +226,12 @@ writes, and only when one changes, so without auto-suspend such a change can cos
 
 `beltpack/main/radio.c` carries out the link's operations (`radio_op.h`) on the LR2021, one at a time:
 
-1. **Ahead of time** (400 µs before the moment, or at once if that has passed): antenna switch, channel frequency,
-   packet format, and for a transmission the packet into the chip's FIFO. This is the slow part over SPI.
+1. **Ahead of time** (650 µs before the moment, or at once if that has passed): the antenna switch, then over SPI only
+   what has changed since the last operation: the channel frequency (once a frame), the packet length, and for a
+   transmission the packet into the chip's FIFO. After anything unusual (a skip, a failed command, a packet cut off
+   or damaged) it starts from scratch: both FIFOs emptied, everything sent again, the flags cleared.
 2. **At the moment:** one short command, SetTx or SetRx, timed by the frame timer to allow for the chip's start-up
-   (60 µs for a transmission, including the 48 µs power ramp; 30 µs for the receiver).
+   (220 µs for a transmission, including the 48 µs power ramp; 160 µs for the receiver).
 3. **Too late:** a transmission reached more than 30 µs late is skipped (the base listens from 40 µs early), and a
    window reached after it closes is skipped too. Both count as lost frames, never as a packet in another slot.
 4. **Waiting:** the task sleeps until the chip's interrupt line (DIO6) rises or the deadline passes. The line's first
@@ -237,7 +239,8 @@ writes, and only when one changes, so without auto-suspend such a change can cos
    word's time that the frame clock locks to. Then the task reads the flags, and for a packet waits for its end and
    reads it out with its signal strength.
 
-The chip timings above are placeholders until two boards measure them (BRINGUP, milestone 2). A radio that does not
+The start-up times were measured on one pack (DECISIONS, 2026-12-05); the interrupt delay waits for two (BRINGUP,
+milestone 2). A radio that does not
 answer is retried every 2 s, and after 20 failed commands in a row it is started again from reset. Neither stops
 audio, which runs on the other core.
 

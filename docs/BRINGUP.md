@@ -127,7 +127,7 @@ Run `auto` first. Fix what it finds before the hands-on tests: most of them depe
 | `xlr` | Loops the XLR mic to its earpiece for 10 s and prints the level every second | You hear yourself; speech reaches above −40 dBFS and stays below −1 dBFS | Samples all identical: DIN (IO7) or MCLK. Very low level: mic wiring (J3 pins 1 and 2, R20, C29), or the dynamic mic needs the optional preamp. Send me the "quietest second" figure |
 | `jack` | The same for the 3.5 mm headset | As above | Very low level: no mic bias (R32), C37, or a 3-pole plug |
 | `sense` | Reads the jack sense voltage with the bias off, on, and after you plug a headset in | Under 0.2 V, about 2.9 V, then clearly lower | 0 V with bias on: MICBIAS, R32 or R33. No drop when plugged: a headset without a mic. Send me the three numbers: they set the thresholds |
-| `radio` | Resets the radio, loads Semtech's chip patch, calibrates, then checks the ID, error flags, supply, interrupt line and SPI speeds | Version 01.18, patch loaded, no error flags, about 3300 mV, interrupt line rises, no wrong reads up to 4 MHz | "Stopped at: read version" with BUSY stuck high: BUSY (IO14), NRESET (IO47) or the module's 3.3 V (FB2). Version 00.00 or FF.FF: an SPI line (IO10 to IO13, R13 to R16). "Crystal did not start": the module. Interrupt never rises: DIO6 (IO21). Send me the fastest clean SPI speed |
+| `radio` | Resets the radio, loads Semtech's chip patch, calibrates, then checks the ID, error flags, supply, interrupt line and SPI speeds | Version 01.18, patch loaded, no error flags, about 3300 mV, interrupt line rises, no wrong reads up to 12 MHz (the firmware's speed) | "Stopped at: read version" with BUSY stuck high: BUSY (IO14), NRESET (IO47) or the module's 3.3 V (FB2). Version 00.00 or FF.FF: an SPI line (IO10 to IO13, R13 to R16). "Crystal did not start": the module. Interrupt never rises: DIO6 (IO21). Send me the fastest clean SPI speed |
 | `off` | Releases the power latch (run by name only) | The pack switches off, even on USB. The side button turns it back on | Still running: side button held, or D2/D3/R7 |
 
 Things to tell me from the first session, because the firmware depends on them:
@@ -241,17 +241,20 @@ Both beltpacks run the normal firmware. Until the base station firmware exists, 
 2. On the second, nothing: within a second or two its log says `connected to cell 1 as pack 1`. Type `radio talk 1`
    and talk: the first beltpack is not listening (it has no mic path as a base), but the second hears itself through
    the base.
-3. A third beltpack, if you have one, joins too. With `radio talk 1` on two packs, each hears the other.
+3. A third beltpack: not yet. Two packs in neighbouring slots don't both fit the radio's timing, and the slot plan
+   for several packs is still to be chosen (DECISIONS, "Waiting on Will").
 
 What I need back:
 
-1. `radio` on the pack after a minute, a metre apart: beacons missed, uplinks skipped, downlinks lost, "latest wake",
-   "unfinished packets" and radio errors should all be at or near 0. Send the whole output from both boards.
+1. `radio` on both boards after a minute, a metre apart: beacons missed, uplinks skipped, downlinks lost, "latest
+   wake", "unfinished packets" and radio errors should all be at or near 0. Send the whole output from both boards.
 2. The same with the packs 10 m apart through a wall, and with one antenna unplugged on the pack.
 3. Whether the audio through the link sounds the same as `set loop codec`.
 
-The chip's timings in `radio.c` (start-up for sending and receiving, interrupt delay) are guesses until then. If
-uplinks are being missed at a metre, the next step is to measure them with a scope on DIO6 of both boards.
+The chip's start-up for sending and receiving was measured on one pack (DECISIONS, 2026-12-05); its interrupt delay
+is still a guess. On the test base, `radio` shows how far from the expected moment the pack's packets arrive: twice
+the error in the pack's send timing. Beyond ±40 µs they are missed. If uplinks are being missed at a metre, that
+line says which way to move `TX_START_US`, and a scope on DIO6 of both boards is the next step.
 
 ## Base station
 

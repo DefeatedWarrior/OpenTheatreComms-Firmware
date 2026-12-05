@@ -407,6 +407,32 @@ addresses, and the netlist confirms them.
   preparation of each kind. Ways out, not yet chosen: skip commands whose values have not changed (the frequency
   only changes between frames), a faster SPI clock once the bring-up test has shown a clean one, a longer lead, and
   more room around the join slot in the layout.
+- **2026-12-05. The radio's timing, measured on a beltpack and fixed.** Four changes, each measured on the test base:
+  1. **Only what has changed is sent.** After an operation that ends normally the chip is in standby with both FIFOs
+     empty and no flags pending, so the next sends only a new frequency (once a frame), a new packet length and the
+     packet. Anything else (a skip, a failed command, a packet cut off or damaged) starts the next from scratch.
+     Preparing a listen now takes up to 35 us and a send up to 240 us; from scratch, up to 380 us.
+  2. **SPI at 12 MHz,** a step below the 16 MHz both packs read cleanly in the bring-up test. A transaction costs 30
+     to 50 us whatever the clock (driver overhead and BUSY), so the clock gained less than the command count did.
+  3. **Semtech's FLRC double-rate sampling is off at 2.6 Mb/s.** Their driver documents it for 2.05 Mb/s and below.
+     Turned on at 2.6 Mb/s it slowed every packet to 1.625 Mb/s: 40 more bytes took 262 us on air, not 164. Off, they
+     take 164 us, so `otc_airtime_us` now matches the air. Packs and bases need firmware from the same side of this.
+  4. **The chip's start-up**, from standby with the crystal running, FLRC 2.6 Mb/s, +10 dBm, timed by polling the
+     chip's mode: SetTx takes 35 us to send, the chip enters TX about 155 us later and ramps for 48 us, so the first
+     bit leaves about 220 us after the task acts (`TX_START_US`, was 60). The chip reports the end 266 to 274 us after
+     SetTx plus the airtime; the test base's `radio` shows this. It enters RX about 120 us after SetRx, so it listens
+     about 160 us after the task acts (`RX_START_US`, was 30). Starting the synthesizer early (FS mode) saved only
+     30 us, so it is not used. `PREP_LEAD_US` is now 650.
+
+  With these the slot plan's beacon period grows from 700 to 900 us, since a pack reads the beacon, prepares its join
+  request and needs 220 us to start sending it. The join slot grows from 300 to 400 us, since the base's receiver
+  needs 160 us to start before uplink slot 0. The test base now sends every beacon: over a minute, no skips, no
+  unfinished packets, no radio errors, latest wake 34 us. Before the join slot grew, a listen was skipped about once
+  in 1,000 frames, when the task started about 230 us late after a send; the wider slot absorbs it. If the cause is
+  flash cache misses, as it seems, moving the radio path into internal RAM would remove it. Still to measure with
+  two packs: the sync interrupt's delay (`SYNC_IRQ_US`, a guess), and `TX_START_US` to a few us. The test base shows
+  where packs' packets arrive against where it expects them, which is twice the error. Neighbouring slots at full
+  size don't fit these timings: see section 4.
 
 ## 4. Waiting on Will
 
@@ -415,3 +441,10 @@ addresses, and the netlist confirms them.
    is 2.67 MHz wide, so 1.5 MHz spacing overlaps neighbouring channels. Harmless with one base. With several, the
    choice is about 4 channels 2.75 MHz apart (918.4 to 926.65 MHz) or 7 overlapping ones: to decide before milestone 8.
 2. Test tone frequency: proceeding with 921.5 MHz, selectable (section 1 row 8).
+3. Slots for more than one pack. With the chip's measured start-up (section 3, 2026-12-05) the 480 us slots fit one
+   pack, not neighbours at full size. After a 72-byte uplink (342 us on air) the base cannot be listening again in
+   time for the next slot, since its receiver needs about 160 us to start. Back-to-back downlinks need about 850 us
+   each: SetTx, 342 us on air, the chip's 265 us, then preparing the next. Options: packs in every other slot (6 a
+   cell, nothing else changes); the receiver left running across the uplink slots, reading each packet while the
+   next arrives (to be tested); wider slots (fewer packs, or a shorter mix gap); smaller packets (a lower Opus rate);
+   or one downlink packet shared by several packs. Until this is chosen, the test base takes one pack.
