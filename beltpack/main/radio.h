@@ -67,6 +67,8 @@ typedef struct {
     /* timing: how late the task was for the moment it had to act, microseconds */
     int32_t late_max_us;
     uint32_t late_over;       /* times it was too late and skipped */
+    uint32_t late_over_tx;    /* of those, sends (the rest are listens) */
+    uint16_t prep_max_us[2];  /* longest the slow half took (frequency, packet, FIFO): send, listen */
     /* radio health */
     uint32_t radio_errors;    /* commands the LR2021 did not accept */
     uint32_t radio_restarts;

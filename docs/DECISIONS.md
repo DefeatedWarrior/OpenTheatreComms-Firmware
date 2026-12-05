@@ -397,6 +397,16 @@ addresses, and the netlist confirms them.
   board, and ends each command with a carriage return, as a terminal does. The base test is built twice, because an
   ESP32-P4 before revision 3.0 can't run firmware built for later chips: once with ESP-IDF 6.1's default minimum,
   revision 3.1, and once for revisions 0.x and 1.x. A revision 3.0 chip runs neither and needs its own build.
+- **2026-12-05. The radio's preparation is too slow for the frame (found on the first test base).** A beltpack as
+  a test base (`radio base`, SPI at 4 MHz) dropped every beacon: 50 skips a second, all of them sends, so no pack
+  could have joined it. Preparing a send (frequency, packet length, FIFO clear and write, reading the interrupt
+  flags: six SPI transactions) took up to 425 us; preparing a listen took up to 279 us. A send gets 340 us
+  (`PREP_LEAD_US` less `TX_START_US`) and is dropped more than 30 us late. Listens that follow another operation
+  closely have less: the slot 0 uplink window opens about 200 us after the join window closes, and a pack's slot 0
+  uplink follows its beacon just as closely. The `radio` status now shows how many skips were sends and the longest
+  preparation of each kind. Ways out, not yet chosen: skip commands whose values have not changed (the frequency
+  only changes between frames), a faster SPI clock once the bring-up test has shown a clean one, a longer lead, and
+  more room around the join slot in the layout.
 
 ## 4. Waiting on Will
 

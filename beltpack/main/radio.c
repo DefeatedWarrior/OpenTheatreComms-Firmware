@@ -586,7 +586,13 @@ static void run_op(const otc_radio_op_t *op, otc_radio_result_t *res)
         otc_esp_ftimer_wait_until(op->at_us - PREP_LEAD_US);
     }
     if (real) {
+        uint32_t t0 = otc_esp_ftimer_now();
         lr_prepare(op);
+        uint32_t took = otc_esp_ftimer_now() - t0;
+        uint16_t *longest = &status.prep_max_us[op->kind == OTC_OP_TX ? 0 : 1];
+        if (took > *longest) {
+            *longest = (uint16_t)(took > UINT16_MAX ? UINT16_MAX : took);
+        }
     }
     uint32_t lead = op->kind == OTC_OP_TX ? TX_START_US : RX_START_US;
     int32_t late = otc_esp_ftimer_wait_until(op->at_us - lead);
@@ -598,6 +604,7 @@ static void run_op(const otc_radio_op_t *op, otc_radio_result_t *res)
     if ((op->kind == OTC_OP_TX && late > TX_LATE_MAX_US) ||
         (op->kind == OTC_OP_RX && (int32_t)(started + lead - op->until_us) >= 0)) {
         status.late_over++;
+        status.late_over_tx += op->kind == OTC_OP_TX;
         res->kind = OTC_RES_SKIPPED;
         if (real) {
             lr_error(otc_radio_standby(&lr));
@@ -933,12 +940,13 @@ static void print_status(void)
     }
     if (s.backend == RADIO_BACKEND_BASE) {
         printf("test base on the LR2021, %s%s | packs joined %lu | uplinks heard %lu, missed %lu | latest wake %ld us, "
-               "skipped %lu | radio errors %lu, restarts %lu, unfinished packets %lu\n",
+               "skipped %lu (%lu sends) | longest preparation: send %u us, listen %u us | radio errors %lu, "
+               "restarts %lu, unfinished packets %lu\n",
                s.radio_ok ? "running" : "LR2021 not answering", s.v_pair_open ? ", pairing mode" : "",
                (unsigned long)s.v_joins,
                (unsigned long)s.v_uplinks, (unsigned long)s.v_uplinks_lost, (long)s.late_max_us,
-               (unsigned long)s.late_over, (unsigned long)s.radio_errors, (unsigned long)s.radio_restarts,
-               (unsigned long)s.irq_timeouts);
+               (unsigned long)s.late_over, (unsigned long)s.late_over_tx, s.prep_max_us[0], s.prep_max_us[1],
+               (unsigned long)s.radio_errors, (unsigned long)s.radio_restarts, (unsigned long)s.irq_timeouts);
         return;
     }
     printf("%s, %s%s", s.backend == RADIO_BACKEND_VIRTUAL ? "virtual base" : "LR2021",
@@ -970,9 +978,13 @@ static void print_status(void)
     printf("  joins sent %lu, accepted %lu | scans %lu | slot lost %lu | control messages %lu (last type 0x%02X)\n",
            (unsigned long)l->joins_sent, (unsigned long)l->joins_accepted, (unsigned long)l->scans,
            (unsigned long)l->slot_losses, (unsigned long)s.ctrl_received, s.ctrl_last_type);
-    printf("  latest wake %ld us | skipped for lateness %lu | radio errors %lu, restarts %lu, unfinished packets %lu "
+    printf("  latest wake %ld us | skipped for lateness %lu (%lu sends) | longest preparation: send %u us, "
+           "listen %u us\n",
+           (long)s.late_max_us, (unsigned long)s.late_over, (unsigned long)s.late_over_tx, s.prep_max_us[0],
+           s.prep_max_us[1]);
+    printf("  radio errors %lu, restarts %lu, unfinished packets %lu "
            "| earpiece queue full %lu | stack free %lu bytes\n",
-           (long)s.late_max_us, (unsigned long)s.late_over, (unsigned long)s.radio_errors,
+           (unsigned long)s.radio_errors,
            (unsigned long)s.radio_restarts, (unsigned long)s.irq_timeouts, (unsigned long)s.down_queue_full,
            (unsigned long)s.stack_free);
     if (s.backend == RADIO_BACKEND_VIRTUAL) {
