@@ -31,7 +31,9 @@
 #define RADIO_STACK_BYTES 6144
 
 /* --- Timing of the LR2021. Placeholders until milestone 2 measures them (docs/BRINGUP.md). --- */
-/* Start the slow half of an operation (frequency, packet, FIFO over SPI) this long ahead. */
+/* Start the slow half of an operation (frequency, packet, FIFO over SPI) this long ahead. From
+ * scratch it is six SPI transactions, which took up to 425 us at 4 MHz (DECISIONS.md,
+ * 2026-12-05); usually it is only the ones that change (lr_clean below). */
 #define PREP_LEAD_US 400
 /* From SetTx to the first bit on air: the command, then the 48 us power ramp. */
 #define TX_START_US 60
@@ -44,8 +46,9 @@
 #define TX_LATE_MAX_US 30
 /* Allowance past a packet's expected end for the chip to say it has finished. */
 #define DONE_MARGIN_US 300
-/* SPI clock for the radio. The bring-up app finds the fastest that works; 4 MHz is safe. */
-#define RADIO_SPI_HZ 4000000
+/* SPI clock for the radio. The bring-up app's radio test found 16 MHz clean on both packs
+ * tested (no wrong reads in 100 at 8, 12 and 16 MHz); 12 MHz keeps a step in hand. */
+#define RADIO_SPI_HZ 12000000
 /* After this many failed commands in a row, start the radio again from reset. */
 #define RESTART_AFTER_ERRORS 20
 
@@ -88,6 +91,13 @@ static otc_lr20xx_hal_t hal;
 static otc_radio_t lr;
 static bool hal_ok, lr_ok;
 static uint32_t errors_in_a_row;
+/* True while the chip is known to be in standby with both FIFOs empty, no interrupt flag
+ * pending, and the frequency and packet length it was last given. The next operation then
+ * sends only what changes: at most the frequency (once a frame), the packet length and the
+ * packet itself, instead of six transactions. An operation that ends any other way, or a
+ * command that fails, clears it, and the next operation starts from scratch. */
+static bool lr_clean;
+static uint32_t op_errors; /* status.radio_errors when the operation began */
 static uint8_t rx_buf[OTC_PKT_MAX_BYTES + 8];
 
 /* DIO6: the chip's interrupt line, high while any enabled flag is pending. The first rising
@@ -110,6 +120,7 @@ static void lr_error(int err)
     if (err != OTC_RADIO_OK) {
         status.radio_errors++;
         errors_in_a_row++;
+        lr_clean = false;
     } else {
         errors_in_a_row = 0;
     }
@@ -145,23 +156,45 @@ static bool lr_start(void)
     otc_radio_config_t cfg = otc_radio_default_config(); /* +10 dBm until Will says otherwise */
     cfg.max_payload = OTC_PKT_MAX_BYTES;
     lr_ok = otc_radio_start(&lr, &hal, &cfg, NULL) == OTC_RADIO_OK;
+    lr_clean = false;
     errors_in_a_row = 0;
     return lr_ok;
 }
 
 static void lr_prepare(const otc_radio_op_t *op)
 {
+    op_errors = status.radio_errors;
     gpio_set_level(BP_GPIO_ANT_SWITCH, op->antenna == 0); /* high = antenna A */
-    int err = otc_radio_set_frequency(&lr, otc_band_freq_hz(&band, op->channel));
-    if (err == OTC_RADIO_OK) {
-        err = op->kind == OTC_OP_TX ? otc_radio_prepare_send(&lr, op->data, op->len) : otc_radio_prepare_listen(&lr);
+    uint32_t freq = otc_band_freq_hz(&band, op->channel);
+    bool fresh = !lr_clean;
+    int err = fresh ? otc_radio_reset_fifos(&lr) : OTC_RADIO_OK; /* also resends the length */
+    if (err == OTC_RADIO_OK && (fresh || freq != lr.cfg.freq_hz)) {
+        err = otc_radio_set_frequency(&lr, freq);
     }
-    uint32_t flags;
     if (err == OTC_RADIO_OK) {
+        err = op->kind == OTC_OP_TX ? otc_radio_stage_send(&lr, op->data, op->len) : otc_radio_stage_listen(&lr);
+    }
+    if (err == OTC_RADIO_OK && fresh) {
+        uint32_t flags;
         err = otc_radio_irq(&lr, &flags); /* nothing stale left to raise the line */
     }
     irq_flag = false;
     lr_error(err);
+    lr_clean = false; /* until the operation ends normally */
+}
+
+/* The operation ended normally: the chip is back in standby with nothing left behind. */
+static void lr_ended_cleanly(void)
+{
+    lr_clean = status.radio_errors == op_errors;
+}
+
+/* After a standby, wait for the chip to finish it (BUSY low), at most 200 us. */
+static void lr_wait_idle(void)
+{
+    uint32_t start = otc_esp_ftimer_now();
+    while (otc_lr20xx_hal_busy(&hal) && otc_esp_ftimer_now() - start < 200u) {
+    }
 }
 
 static void lr_go(const otc_radio_op_t *op)
@@ -196,15 +229,22 @@ static void lr_finish(const otc_radio_op_t *op, uint32_t started_us, otc_radio_r
         if (!(flags & OTC_RADIO_IRQ_TX_DONE)) {
             status.irq_timeouts++;
             lr_error(otc_radio_standby(&lr));
+            return; /* the next operation starts from scratch */
         }
+        lr_ended_cleanly(); /* the chip fell back to standby; the flags were read */
         return; /* DONE either way: the link only needs to know whether it was attempted */
     }
     /* Listen until the window closes, or until the chip hears a sync word. */
     if (!otc_esp_ftimer_wait_flag(op->until_us + SYNC_IRQ_US, &irq_flag)) {
         lr_error(otc_radio_standby(&lr));
-        uint32_t flags;
-        lr_error(otc_radio_irq(&lr, &flags)); /* anything that came in just as it stopped is dropped */
-        irq_flag = false;
+        lr_wait_idle();
+        if (irq_flag || gpio_get_level(BP_GPIO_LR_DIO6)) {
+            uint32_t flags;
+            lr_error(otc_radio_irq(&lr, &flags)); /* anything that came in just as it stopped is dropped */
+            irq_flag = false;
+            return; /* part of a packet may be in the FIFO: the next operation starts from scratch */
+        }
+        lr_ended_cleanly(); /* nothing heard, nothing pending: the usual empty window */
         return;
     }
     uint32_t sync_us = irq_at_us - SYNC_IRQ_US;
@@ -223,6 +263,7 @@ static void lr_finish(const otc_radio_op_t *op, uint32_t started_us, otc_radio_r
             res->kind = OTC_RES_RX_OK;
             res->data = rx_buf;
             res->len = (uint8_t)len;
+            lr_ended_cleanly(); /* the packet was read out, and the chip fell back to standby */
         } else {
             res->kind = OTC_RES_RX_BAD;
         }
@@ -737,6 +778,7 @@ static void handle(const radio_cmd_t *cmd)
         if (lr_ok) {
             otc_radio_standby(&lr);
         }
+        lr_clean = false;
         role_start();
         if (backend == RADIO_BACKEND_VIRTUAL) {
             v_start(cmd->b, (uint32_t)cmd->c);
