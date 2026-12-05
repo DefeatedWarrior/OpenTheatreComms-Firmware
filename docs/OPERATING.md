@@ -89,7 +89,7 @@ The console has the same: `pair`, `name`, `setup`, `factory_reset yes`. For test
 
 - **At power-on:** the pack's name and firmware version for 1.5 s. Talk keys always start closed.
 - **Top line:** signal bars and the pack's name (from the base, else its own from setup mode, else its number, P3), or "Searching", "Joining",
-  "No radio"; a padlock when locked; battery charge (a + while charging).
+  "No radio"; a padlock when locked; battery charge (a + while charging; "USB" when no cell is fitted).
 - **Middle:** a tile per key, laid out as the dials pair them (keys 1 and 2 on the left, 3 and 4 on the right): its
   channel (CH 1 to CH 16), listen level and level bar. A tile fills in white while you talk on it; a small corner triangle marks the key
   each dial sets; the tile being turned gets a thick outline.
@@ -124,6 +124,10 @@ light flashes red. When the cell stays below 3.30 V for 10 seconds the pack says
 or setting just changed, buzzes once and switches itself off, before the cell's own protection would cut it dead.
 It never does this on USB power. Switched on again with a flat cell, it runs about 10 seconds and switches off
 again. The threshold is "Switch off when the battery is below" under Advanced in setup mode (3.00 to 3.60 V).
+
+The + beside the charge shows only while the charger is charging. When the cell is full the charger stops, the
+right status light turns green, and it starts again only once the cell falls to about 4.05 V. On USB the pack runs
+from USB rather than the cell, so that takes a long time: a pack left plugged in can sit in the low 90s with no +.
 
 ## Mixer server
 

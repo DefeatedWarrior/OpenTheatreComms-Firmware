@@ -167,6 +167,12 @@ static int8_t dial_clicks(int d)
 
 static void hardware_init(void)
 {
+    /* The gauge is on the main board: the battery level and the battery guard need it whether or
+     * not the top board answers. */
+    gauge_ok = otc_max17048_init(&gauge, bus) == OTC_OK;
+    if (!gauge_ok) {
+        ESP_LOGW(TAG, "fuel gauge (0x36) not answering: battery level unknown");
+    }
     top_ok = otc_tca9555_init(&exp_top, bus, BP_I2C_EXP_TOP) == OTC_OK;
     if (!top_ok) {
         ESP_LOGE(TAG, "top IO expander (0x20) not answering: no talk keys, screen or lights");
@@ -186,10 +192,6 @@ static void hardware_init(void)
     oled_ok = otc_sh1106_init(&oled, bus, &cfg) == OTC_OK;
     if (!oled_ok) {
         ESP_LOGE(TAG, "screen (0x3D) not answering");
-    }
-    gauge_ok = otc_max17048_init(&gauge, bus) == OTC_OK;
-    if (!gauge_ok) {
-        ESP_LOGW(TAG, "fuel gauge (0x36) not answering: battery level unknown");
     }
 }
 
@@ -310,12 +312,25 @@ static void show_lights(const otc_ui_out_t *out)
 
 /* --- the task --- */
 
+/* With no cell fitted, the gauge (powered from the battery pins) reads whatever holds them up on
+ * USB: 4,778 mV and 147 % on a bare main board. A cell this charger fills stops at 4.2 V. */
+#define NO_CELL_MV 4400
+static bool no_cell;
+
+/* Keeps a gauge reading. False when it can only mean that no cell is fitted: no battery level. */
+static bool keep_reading(const otc_max17048_reading_t *r)
+{
+    last_reading = *r;
+    no_cell = r->cell_mv > NO_CELL_MV;
+    have_reading = !no_cell;
+    return have_reading;
+}
+
 static void read_gauge(void)
 {
     otc_max17048_reading_t r;
     if (gauge_ok && otc_max17048_read(&gauge, &r) == OTC_OK) {
-        last_reading = r;
-        have_reading = true;
+        keep_reading(&r);
     }
 }
 
@@ -576,9 +591,12 @@ static void ui_task(void *arg)
         if (gauge_ok && now - last_gauge >= GAUGE_EVERY_MS) {
             otc_max17048_reading_t r;
             last_gauge = now;
-            if (otc_max17048_read(&gauge, &r) == OTC_OK) {
-                last_reading = r;
-                have_reading = true;
+            bool fresh = otc_max17048_read(&gauge, &r) == OTC_OK && keep_reading(&r);
+            if (no_cell) {
+                st.battery_pct = -1; /* no cell fitted: the status bar says USB */
+                st.hours_left = -1;
+            }
+            if (fresh) {
                 int pct = r.soc_tenths / 10;
                 st.battery_pct = (int8_t)(pct > 100 ? 100 : pct);
                 /* Time left at the present drain; under 0.5 %/h is too slow to judge. */
@@ -692,6 +710,8 @@ static int cmd_battery(int argc, char **argv)
     (void)argv;
     if (!gauge_ok) {
         printf("fuel gauge not answering (it is powered from the cell: is one fitted?)\n");
+    } else if (no_cell) {
+        printf("cell %u mV: more than any cell holds, so none is fitted (no battery level)\n", last_reading.cell_mv);
     } else if (!have_reading) {
         printf("no gauge reading yet\n");
     } else {
