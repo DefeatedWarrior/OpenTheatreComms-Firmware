@@ -60,7 +60,8 @@ addresses, and the netlist confirms them.
 
 - **Expander 0x20:** P00 to P03 talk keys 4 to 1, mirrored: the key the case marks 1 is on P03 (low = pressed; found on
   the first top board, 2026-12-05, when key 1 worked key 4), P04 OLED reset (low = reset), P05 LP5024 EN.
-- **LP5024 0x28:** LED0 key 1, LED1 key 2, LED2 status left, LED3 key 3, LED4 key 4, LED5 status right. Each is R, G, B
+- **LP5024 0x28:** LED4 key 1, LED3 key 2, LED2 status left, LED1 key 3, LED0 key 4, LED5 status right (key lights
+  mirrored like the keys, found 2026-12-05). Each is R, G, B
   on consecutive outputs.
 - **OLED:** SH1106, I2C, 0x3D, internal charge pump (pump capacitors fitted, VBAT on 3.3 V).
 - **Dials:** 10k pull-up, 10k series, 10 nF on each phase; common to ground.

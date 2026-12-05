@@ -65,12 +65,13 @@
 #define BP_TOP_OLED_RESET 4 /* low = reset */
 #define BP_TOP_LED_EN 5     /* high = LED driver enabled (pulled up at power-on) */
 
-/* LP5024 LED numbers */
-#define BP_LED_KEY1 0
-#define BP_LED_KEY2 1
+/* LP5024 LED numbers. The key lights are mirrored like the keys: the light under the key the case
+ * marks 1 is LED4, under key 4 LED0 (DECISIONS.md, 2026-12-05). */
+#define BP_LED_KEY1 4
+#define BP_LED_KEY2 3
 #define BP_LED_STATUS_LEFT 2
-#define BP_LED_KEY3 3
-#define BP_LED_KEY4 4
+#define BP_LED_KEY3 1
+#define BP_LED_KEY4 0
 #define BP_LED_STATUS_RIGHT 5
 #define BP_LED_COUNT 6
 
