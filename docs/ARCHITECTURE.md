@@ -232,7 +232,7 @@ writes, and only when one changes, so without auto-suspend such a change can cos
    transmission the packet into the chip's FIFO. After anything unusual (a skip, a failed command, a packet cut off
    or damaged) it starts from scratch: both FIFOs emptied, everything sent again, the flags cleared.
 2. **At the moment:** one short command, SetTx or SetRx, timed by the frame timer to allow for the chip's start-up
-   (220 µs for a transmission, including the 48 µs power ramp; 160 µs for the receiver).
+   (180 µs for a transmission, measured with two packs; 160 µs for the receiver).
 3. **Too late:** a transmission reached more than 30 µs late is skipped (the base listens from 40 µs early), and a
    window reached after it closes is skipped too. Both count as lost frames, never as a packet in another slot.
 4. **Waiting:** the task sleeps until the chip's interrupt line (DIO6) rises or the deadline passes. The line's first
@@ -240,10 +240,16 @@ writes, and only when one changes, so without auto-suspend such a change can cos
    word's time that the frame clock locks to. Then the task reads the flags, and for a packet waits for its end and
    reads it out with its signal strength.
 
-The start-up times were measured on one pack (DECISIONS, 2026-12-05); the interrupt delay waits for two (BRINGUP,
-milestone 2). A radio that does not
-answer is retried every 2 s, and after 20 failed commands in a row it is started again from reset. Neither stops
-audio, which runs on the other core.
+The receiver's start-up was measured on one pack and the transmitter's with two (DECISIONS, 2026-12-05). Two packs
+show only the sum of the send start and the interrupt's delay, so how it splits between them is still a guess. A radio
+that does not answer is retried every 2 s, and after 20 failed commands in a row it is started again from reset.
+Neither stops audio, which runs on the other core.
+
+**Where it runs:** the task's whole path through a frame runs from internal RAM: `radio.c`, the link logic it calls,
+the LR20xx driver and its HAL (`beltpack/main/linker.lf`), and FreeRTOS, the SPI master and the GPIO calls
+(`sdkconfig.defaults`). From flash it shared the instruction cache with the audio core's Opus, came in cold every
+frame and could not answer a beacon in the join slot. The SPI bus runs without DMA, which added about 8 µs to every
+transaction; the HAL sends transfers longer than the SPI unit's 64-byte buffer in pieces while NSS stays low.
 
 **To and from audio:** each 20 ms the audio task encodes the mic and puts the frame in a two-deep queue, dropping the
 oldest if the radio has not taken it. The radio's uplink hook takes the newest. Audio goes out only while a talk key

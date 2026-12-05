@@ -251,10 +251,11 @@ What I need back:
 2. The same with the packs 10 m apart through a wall, and with one antenna unplugged on the pack.
 3. Whether the audio through the link sounds the same as `set loop codec`.
 
-The chip's start-up for sending and receiving was measured on one pack (DECISIONS, 2026-12-05); its interrupt delay
-is still a guess. On the test base, `radio` shows how far from the expected moment the pack's packets arrive: twice
-the error in the pack's send timing. Beyond ±40 µs they are missed. If uplinks are being missed at a metre, that
-line says which way to move `TX_START_US`, and a scope on DIO6 of both boards is the next step.
+First tried on 2026-12-05 with the packs side by side: the second pack joined at its first request, and over 95 s
+nothing was skipped or lost except one uplink at the join (DECISIONS, 2026-12-05). On the test base, `radio` shows how
+far from the expected moment the pack's packets arrive (then −3 to +10 µs): twice the error in the pack's send timing.
+Beyond ±40 µs they are missed. If uplinks are being missed at a metre, that line says which way to move
+`TX_START_US`, and a scope on DIO6 of both boards is the next step.
 
 ## Base station
 

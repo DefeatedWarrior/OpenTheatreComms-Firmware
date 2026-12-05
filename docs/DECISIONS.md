@@ -440,6 +440,36 @@ addresses, and the netlist confirms them.
   to show up on USB: USB does not hold the regulator on (section 2), so a pack switched off this way left USB too.
   The power latch was not at fault: the bootloader raises PWR_HOLD before it loads the app (`boot/pwr_hold`), so the
   press only has to last until then.
+- **2026-12-05. Two packs join: the radio path in internal RAM, SPI without DMA, the send start measured.** With a
+  second pack as the test base, no join request was heard. A join is the frame's tightest moment: from the beacon's
+  sync word the pack had 660 us to read the beacon out, run the link logic, prepare the request and give SetTx.
+  Timed on the pack, it was ready 227 us late (430 at worst), so the requests were skipped. Four changes, each
+  measured:
+  1. **The radio's path runs from internal RAM.** From flash it shared the 32 KB instruction cache with the audio
+     core's Opus and came in cold every frame: the link logic alone took 170 to 200 us, and takes 24 us from internal
+     RAM. `beltpack/main/linker.lf` places the radio task, the link logic it calls, the LR20xx driver and its HAL
+     there, and `sdkconfig.defaults` FreeRTOS (in flash by default in ESP-IDF 6.1), the SPI master and the GPIO
+     calls. It costs about 41 KB of internal RAM. Setup mode (Wi-Fi and the web server) now starts with 46 KB free,
+     was 90 KB; a phone has not been connected to it since.
+  2. **SPI without DMA.** ESP-IDF's DMA added about 8 us to every transaction, and reading a beacon out takes five.
+     Without it the S3's SPI unit moves at most 64 bytes at a time, so the HAL sends longer transfers in pieces while
+     NSS stays low. Reading a beacon out now takes 113 us of SPI, was 151; preparing the request 49, was 64.
+  3. **The radio task no longer measures its own stack.** It did every 16 operations, for the status, and that reads
+     the stack byte by byte: about 100 us, enough on its own to make a request late. The console's `radio` measures
+     it instead.
+  4. **The send start, measured with two packs: `TX_START_US` 180, was 220.** With the requests on time, the test
+     base (its windows widened to ±300 us by a temporary command) heard them 80 us early: twice a 40 us error, once
+     in the beacon the pack aligns to and once in its own packet. Only the send start can be that far out. The chip's
+     sync interrupt comes after the sync word and the 16-bit header, at least 8 us, so `SYNC_IRQ_US` (10) can be at
+     most a couple of us too long, and the preamble and sync word cannot take less than the 19 us counted for them.
+     Two packs show only the sum of these; a scope on DIO6 would split it. The shorter start also gives a join
+     request 40 us more: it is now ready about 75 us early at worst.
+
+  With these the second pack joined at its first request and kept the link, the packs side by side: over 95 s, 5,580
+  uplinks and none skipped, no beacon or downlink lost. The base missed one uplink, at the join, and heard the rest
+  between −3 and +10 us from where it expected them (±40 us is allowed). The pack joined again 1.8 s after leaving
+  setup mode. About 8 minutes in, the test base's USB stopped carrying data while its radio ran on, and esptool could
+  not reach it either: not yet explained.
 
 ## 4. Waiting on Will
 
