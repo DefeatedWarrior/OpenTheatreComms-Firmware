@@ -3,4 +3,5 @@ idf_component_register(SRCS "main.c" "audio.c" "bench.c" "pack_settings.c" "fram
                                      esp_driver_gpio esp_driver_i2s esp_driver_ledc esp_driver_pcnt esp_adc esp_timer console spi_flash esp_app_format
                                      app_update bootloader_support esp_wifi esp_netif esp_event esp_http_server
                                      lwip espressif__qrcode
-                       EMBED_TXTFILES "setup_page.html")
+                       EMBED_TXTFILES "setup_page.html"
+                       LDFRAGMENTS "linker.lf")

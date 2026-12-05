@@ -28,6 +28,13 @@ CONFIG_SPIRAM_SPEED_80M=y
 # cache off.
 CONFIG_GPTIMER_ISR_IRAM_SAFE=y
 CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM=y
+# The radio's path through a frame runs from internal RAM: from flash it shared the instruction
+# cache with the audio core's Opus and came in cold every frame, too slow to answer a beacon
+# (DECISIONS.md, 2026-12-05). FreeRTOS, the SPI master and the GPIO calls here; the radio's own
+# files in main/linker.lf.
+CONFIG_FREERTOS_IN_IRAM=y
+CONFIG_SPI_MASTER_IN_IRAM=y
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
 
 # Two app slots (partitions.csv) for updates from setup mode; a new firmware must mark itself
 # good (main.c, after it has run a while) or the bootloader goes back to the old one.

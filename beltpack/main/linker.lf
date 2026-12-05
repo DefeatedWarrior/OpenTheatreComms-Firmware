@@ -1,0 +1,39 @@
+# The radio's path through a frame runs from internal RAM (DECISIONS.md, 2026-12-05). From flash
+# it shared the 32 KB instruction cache with the audio core's Opus and came in cold every frame:
+# the link logic alone took 170 to 200 us instead of 24, and a pack could not answer a beacon in
+# the join slot. FreeRTOS, the SPI master and the GPIO calls it makes are moved by sdkconfig.defaults.
+
+[mapping:radio_path_main]
+archive: libmain.a
+entries:
+    radio (noflash)
+
+[mapping:radio_path_common]
+archive: libcommon.a
+entries:
+    pack_link (noflash)
+    sync (noflash)
+    frame (noflash)
+    protocol (noflash)
+    mac (noflash)
+    crypto (noflash)
+    hop (noflash)
+    ctrl (noflash)
+
+[mapping:radio_path_driver]
+archive: libotc_radio.a
+entries:
+    radio (noflash)
+
+[mapping:radio_path_lr20xx]
+archive: liblr20xx_driver.a
+entries:
+    lr20xx_radio_common (noflash)
+    lr20xx_radio_fifo (noflash)
+    lr20xx_radio_flrc (noflash)
+    lr20xx_system (noflash)
+
+[mapping:radio_path_hal]
+archive: libotc_esp.a
+entries:
+    lr20xx_hal_esp (noflash)
