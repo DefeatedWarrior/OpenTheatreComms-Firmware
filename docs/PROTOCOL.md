@@ -39,13 +39,13 @@ each slot starts. The default plan (`otc_cell_default_config`):
 
 | Part | Time | Why |
 |---|---|---|
-| Beacon | 700 µs | 256 µs on air, then about 320 µs for the pack to read it and prepare its join request (measured on the first beltpack), and margin |
-| Join | 300 µs | 120 µs on air, and time for the base to turn round to uplink slot 0 |
-| Uplink, each of 12 | 480 µs | 342 µs on air, the receive guard, the timing error and the radio's turnaround |
+| Beacon | 900 µs | 256 µs on air, time for the pack to read it and prepare its join request (about 320 µs at the first SPI speed, less now), the 220 µs its radio takes to start sending, and margin |
+| Join | 400 µs | 120 µs on air, and time for the base to turn round to uplink slot 0: its receiver takes 160 µs to start |
+| Uplink, each of 12 | 480 µs | 342 µs on air, the receive guard and the timing error. Neighbouring slots at full size don't fit the radio's measured turnaround yet (DECISIONS.md, "Waiting on Will") |
 | Mix gap | 2000 µs | The base or server mixes the previous frame's uplinks; see ARCHITECTURE.md, "Latency" |
 | Downlink, each of 12 | 480 µs | As the uplink |
 
-That is 14.5 ms, leaving 5.5 ms idle. A longer gap (up to 5.1 ms) is there for mixing in the same frame later.
+That is 14.8 ms, leaving 5.2 ms idle. The radio timings are in DECISIONS.md (2026-12-05). A longer gap (up to 5.1 ms) is there for mixing in the same frame later.
 
 ## Hopping
 
