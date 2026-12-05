@@ -16,7 +16,7 @@ How to use the system during a show. Grows as each part is built; today it cover
 | Function, held | Talk back to whoever last called you (Reply) |
 | Back | In the menu: back a step. Otherwise: forget the last caller |
 | Back and Menu, held together for a second | Lock or unlock. Locked, the dials, Menu and Back do nothing (a padlock shows); talk keys and Reply still work |
-| Side button | Tap: flashlight. Hold 1.5 s until it buzzes, then let go: off |
+| Side button | Press: on. Then tap: flashlight. Hold 1.5 s until it buzzes, then let go: off. The press that switches it on does neither, however long it is held |
 | Menu, held while switching on | Start in setup mode (below): keep holding Menu until it buzzes, about a second |
 
 A corner triangle on a key's tile shows which key each dial sets. Turning a dial shows the level on the bottom line

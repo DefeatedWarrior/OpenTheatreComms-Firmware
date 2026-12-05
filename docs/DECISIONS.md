@@ -433,6 +433,13 @@ addresses, and the netlist confirms them.
   two packs: the sync interrupt's delay (`SYNC_IRQ_US`, a guess), and `TX_START_US` to a few us. The test base shows
   where packs' packets arrive against where it expects them, which is twice the error. Neighbouring slots at full
   size don't fit these timings: see section 4.
+- **2026-12-05. The press that switches a pack on is ignored.** The side button is first read about 1.7 s after the
+  press that switched the pack on. A press still held then was counted from that moment: held 1.5 s longer, it buzzed
+  and switched the pack off when let go; let go within 0.6 s, it was a tap and lit the flashlight. Now nothing counts
+  until the button has been let go once (`button_poll`, `main.c`). Found while looking into packs that often failed
+  to show up on USB: USB does not hold the regulator on (section 2), so a pack switched off this way left USB too.
+  The power latch was not at fault: the bootloader raises PWR_HOLD before it loads the app (`boot/pwr_hold`), so the
+  press only has to last until then.
 
 ## 4. Waiting on Will
 

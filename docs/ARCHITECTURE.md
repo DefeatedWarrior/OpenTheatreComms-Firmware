@@ -177,9 +177,10 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
 - **Flash:** `beltpack/partitions.csv`: NVS at 0x9000 (where the single-app table had it), two 3 MB app slots with
   rollback. A new firmware is on trial until it has run 10 s in the show (`main.c`).
 - **Power:** the bootloader raises PWR_HOLD (`boot/pwr_hold`), the app latches it (`device_power_hold`). Side
-  button: tap = flashlight, hold = off. The UI task feeds each gauge reading (every 2 s) to the battery guard
-  (`common/src/battery.c`): below the `off_mv` setting for 10 s, off USB, it shows "Battery empty", saves what the
-  dials changed and calls `device_power_off`. Menu held for a second at switch-on starts setup mode (`main.c`).
+  button: tap = flashlight, hold = off; nothing counts until the press that switched the pack on is let go. The UI
+  task feeds each gauge reading (every 2 s) to the battery guard (`common/src/battery.c`): below the `off_mv` setting
+  for 10 s, off USB, it shows "Battery empty", saves what the dials changed and calls `device_power_off`. Menu held
+  for a second at switch-on starts setup mode (`main.c`).
 - **Settings:** a table in `beltpack/main/pack_settings.c` (name, allowed values, default), kept in NVS by
   `components/otc_settings` and loaded before audio starts. A stored value the firmware no longer allows falls back
   to its default; a broken store means defaults, not a pack that will not start. Written only when someone changes a
