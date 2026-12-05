@@ -89,7 +89,7 @@ The console has the same: `pair`, `name`, `setup`, `factory_reset yes`. For test
 
 - **At power-on:** the pack's name and firmware version for 1.5 s. Talk keys always start closed.
 - **Top line:** signal bars and the pack's name (from the base, else its own from setup mode, else its number, P3), or "Searching", "Joining",
-  "No radio"; a padlock when locked; battery charge (a + while charging), with a small USB trident beside it while on USB power (the trident
+  "No radio"; a padlock when locked; battery charge (a + while charging), with a small sideways USB trident beside it while on USB power (the trident
   alone when no cell is fitted).
 - **Middle:** a tile per key, laid out as the dials pair them (keys 1 and 2 on the left, 3 and 4 on the right): its
   channel (CH 1 to CH 16), listen level and level bar. A tile fills in white while you talk on it; a small corner triangle marks the key

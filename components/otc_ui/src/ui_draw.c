@@ -130,12 +130,12 @@ static void status_bar(const otc_ui_t *ui, otc_fb_t *fb)
         left -= text_width(buf, 1) + 2;
     }
     if (st->usb) {
-        /* The USB trident, 7 x 7. */
-        static const char *const mark[7] = {"...#...", "..###..", "#..#.##", "#..#.##",
-                                            ".#.#.#.", "..###..", "...#..."};
-        left -= 7;
+        /* The USB trident on its side, pointing right, 11 x 7. */
+        static const char *const mark[7] = {".......##..", ".....####..", "#...#....#.", "###########",
+                                            "#....#...#.", "......####.", "........##."};
+        left -= 11;
         for (int r = 0; r < 7; r++) {
-            for (int c = 0; c < 7; c++) {
+            for (int c = 0; c < 11; c++) {
                 if (mark[r][c] == '#') {
                     otc_fb_pixel(fb, left + c, r, true);
                 }

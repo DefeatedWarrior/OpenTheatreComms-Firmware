@@ -478,11 +478,11 @@ static void test_screens(void)
     run(OTC_UI_TICK_MS);
     otc_ui_draw(&ui, &fb);
     dump("on USB at 93 %");
-    CHECK(lit(&fb, OTC_FB_WIDTH - 16 - 17 - 2 - 7, 0, 7, 7) == 19);
+    CHECK(lit(&fb, OTC_FB_WIDTH - 16 - 17 - 2 - 11, 0, 11, 7) == 29);
     st.usb = false;
     run(OTC_UI_TICK_MS);
     otc_ui_draw(&ui, &fb);
-    CHECK(lit(&fb, OTC_FB_WIDTH - 16 - 17 - 2 - 7, 0, 7, 7) == 0);
+    CHECK(lit(&fb, OTC_FB_WIDTH - 16 - 17 - 2 - 11, 0, 11, 7) == 0);
     st.signal = 1;
     st.activity = 0;
     st.hours_left = 7;
