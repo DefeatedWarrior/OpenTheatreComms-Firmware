@@ -300,13 +300,21 @@ static void jack_sense_poll(void)
 /* Side button: a tap toggles the flashlight, a long press switches the pack off. */
 static void button_poll(uint32_t now_ms)
 {
-    static bool down, lamp, off_pending;
+    static bool armed, down, lamp, off_pending;
     static uint32_t down_at;
     uint16_t pins;
     if (otc_tca9555_read(&exp_main, &pins) != OTC_OK) {
         return; /* a faulty expander must not stop anything else */
     }
     bool pressed = ((pins >> BP_MAIN_BTN_POWER) & 1u) == 0;
+    /* The press that switched the pack on may still be going when this first runs, about
+     * 1.7 s after power-on. It is neither a tap nor a hold: counted as one, a long switch-on
+     * press switched the pack straight off again, and a medium one lit the flashlight. Nothing
+     * counts until the button has been let go once. */
+    if (!armed) {
+        armed = !pressed;
+        return;
+    }
     if (pressed && !down) {
         down_at = now_ms;
     } else if (pressed && !off_pending && now_ms - down_at >= BUTTON_OFF_MS) {

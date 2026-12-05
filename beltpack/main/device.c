@@ -189,8 +189,9 @@ void device_power_off(void)
     gpio_set_level(BP_GPIO_VIBRATION, 0);
     vTaskDelay(pdMS_TO_TICKS(100));
     device_power_hold(false);
-    /* The regulator stays on while the side button is still held, or while USB powers the
-     * pack; it drops when the button is let go. */
+    /* The regulator stays on while the side button is still held, and drops when it is let
+     * go. USB does not hold it on: only the button and PWR_HOLD reach its enable (main_pcb
+     * README, "Soft power"). */
     vTaskDelay(portMAX_DELAY);
 }
 
