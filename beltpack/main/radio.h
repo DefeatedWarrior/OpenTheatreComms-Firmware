@@ -69,6 +69,8 @@ typedef struct {
     uint32_t late_over;       /* times it was too late and skipped */
     uint32_t late_over_tx;    /* of those, sends (the rest are listens) */
     uint16_t prep_max_us[2];  /* longest the slow half took (frequency, packet, FIFO): send, listen */
+    int16_t tx_overhead_us[2]; /* a send took its airtime plus this: least, most */
+    uint32_t tx_overhead_n;
     /* radio health */
     uint32_t radio_errors;    /* commands the LR2021 did not accept */
     uint32_t radio_restarts;
@@ -79,6 +81,9 @@ typedef struct {
     uint32_t stack_free;
     /* virtual or test base only */
     uint32_t v_uplinks, v_uplinks_lost, v_joins;
+    /* where packs' packets arrived against where expected, us, late positive: least, most, latest */
+    int16_t v_arrival_us[3];
+    uint32_t v_arrivals;
     bool v_pair_open;         /* in pairing mode */
     /* pairing (radio_pair_start) */
     bool pairing;

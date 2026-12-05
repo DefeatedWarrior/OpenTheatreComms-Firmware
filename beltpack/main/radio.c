@@ -30,15 +30,19 @@
 #define RADIO_CORE 0
 #define RADIO_STACK_BYTES 6144
 
-/* --- Timing of the LR2021. Placeholders until milestone 2 measures them (docs/BRINGUP.md). --- */
+/* --- Timing of the LR2021, measured on a beltpack (DECISIONS.md, 2026-12-05). --- */
 /* Start the slow half of an operation (frequency, packet, FIFO over SPI) this long ahead. From
- * scratch it is six SPI transactions, which took up to 425 us at 4 MHz (DECISIONS.md,
- * 2026-12-05); usually it is only the ones that change (lr_clean below). */
-#define PREP_LEAD_US 400
-/* From SetTx to the first bit on air: the command, then the 48 us power ramp. */
-#define TX_START_US 60
-/* From SetRx to the receiver listening. */
-#define RX_START_US 30
+ * scratch it is six SPI commands, up to 380 us at 12 MHz; usually it is only the ones that
+ * change (lr_clean below), up to 240 us for a send and 35 us for a listen. */
+#define PREP_LEAD_US 650
+/* From the moment to send to the first bit on air: the SetTx command (35 us), the chip's start
+ * from standby (about 155 us), then the 48 us power ramp. The chip says it has finished about
+ * 230 us after SetTx plus the airtime. Two packs on the air will pin it down to a few us: the
+ * test base shows how far from the expected moment their packets arrive. */
+#define TX_START_US 220
+/* From the moment to listen to the receiver listening: the SetRx command (35 us), then about
+ * 120 us to start. Early only costs a little listening; late misses the 16-bit preamble. */
+#define RX_START_US 160
 /* From the end of the sync word on air to our timestamp of the chip's interrupt. */
 #define SYNC_IRQ_US 10
 /* Later than this for a transmission and it would run into the next pack's slot: skip it.
@@ -98,6 +102,7 @@ static uint32_t errors_in_a_row;
  * command that fails, clears it, and the next operation starts from scratch. */
 static bool lr_clean;
 static uint32_t op_errors; /* status.radio_errors when the operation began */
+static uint32_t send_at;   /* when SetTx (or SetRx) went out */
 static uint8_t rx_buf[OTC_PKT_MAX_BYTES + 8];
 
 /* DIO6: the chip's interrupt line, high while any enabled flag is pending. The first rising
@@ -199,6 +204,7 @@ static void lr_wait_idle(void)
 
 static void lr_go(const otc_radio_op_t *op)
 {
+    send_at = otc_esp_ftimer_now();
     lr_error(op->kind == OTC_OP_TX ? otc_radio_start_send(&lr) : otc_radio_start_listen(&lr, 0));
 }
 
@@ -232,6 +238,16 @@ static void lr_finish(const otc_radio_op_t *op, uint32_t started_us, otc_radio_r
             return; /* the next operation starts from scratch */
         }
         lr_ended_cleanly(); /* the chip fell back to standby; the flags were read */
+        /* How much longer than its airtime the send took: the chip's start-up and ramps. */
+        int32_t over = (int32_t)(irq_at_us - send_at) - (int32_t)otc_radio_airtime_us(op->len);
+        int16_t o = (int16_t)(over < INT16_MIN ? INT16_MIN : over > INT16_MAX ? INT16_MAX : over);
+        if (status.tx_overhead_n == 0 || o < status.tx_overhead_us[0]) {
+            status.tx_overhead_us[0] = o;
+        }
+        if (status.tx_overhead_n == 0 || o > status.tx_overhead_us[1]) {
+            status.tx_overhead_us[1] = o;
+        }
+        status.tx_overhead_n++;
         return; /* DONE either way: the link only needs to know whether it was attempted */
     }
     /* Listen until the window closes, or until the chip hears a sync word. */
@@ -446,6 +462,23 @@ static void v_on_pair_request(void *ctx, uint8_t slot, uint8_t pack_id, const ui
     memcpy(pj.pack_pub, pub, OTC_PAIR_PUB_BYTES);
     pj.state = PJ_ASKED;
     xTaskNotifyGive(pj.task);
+}
+
+/* Where a pack's packet arrived against where the base expected it (its window opens rx_guard
+ * early). Positive is late. Twice the error in the packs' send timing (TX_START_US) shows here:
+ * once in the beacon they align to, once in their own packet. */
+static void base_arrival(const otc_radio_op_t *op, const otc_radio_result_t *res)
+{
+    int32_t d = (int32_t)(res->sync_us - (op->at_us + v.cell.cfg.rx_guard_us + v.cell.cfg.sync_offset_us));
+    int16_t a = (int16_t)(d < INT16_MIN ? INT16_MIN : d > INT16_MAX ? INT16_MAX : d);
+    if (status.v_arrivals == 0 || a < status.v_arrival_us[0]) {
+        status.v_arrival_us[0] = a;
+    }
+    if (status.v_arrivals == 0 || a > status.v_arrival_us[1]) {
+        status.v_arrival_us[1] = a;
+    }
+    status.v_arrival_us[2] = a;
+    status.v_arrivals++;
 }
 
 /* Between radio operations: the virtual or test base's own control messages to the pack
@@ -838,6 +871,9 @@ static void radio_task(void *arg)
         if (backend == RADIO_BACKEND_BASE) {
             otc_cell_next(&v.cell, &op);
             run_op(&op, &res);
+            if (op.kind == OTC_OP_RX && res.kind == OTC_RES_RX_OK) {
+                base_arrival(&op, &res);
+            }
             otc_cell_done(&v.cell, &res);
             base_extras();
             if (++ops % 16u == 0) {
@@ -989,6 +1025,14 @@ static void print_status(void)
                (unsigned long)s.v_uplinks, (unsigned long)s.v_uplinks_lost, (long)s.late_max_us,
                (unsigned long)s.late_over, (unsigned long)s.late_over_tx, s.prep_max_us[0], s.prep_max_us[1],
                (unsigned long)s.radio_errors, (unsigned long)s.radio_restarts, (unsigned long)s.irq_timeouts);
+        if (s.tx_overhead_n > 0) {
+            printf("  a send takes its airtime plus %d..%d us\n", s.tx_overhead_us[0], s.tx_overhead_us[1]);
+        }
+        if (s.v_arrivals > 0) {
+            printf("  packs' packets arrive %+d us from where expected (%+d..%+d over %lu; beyond +-40 us they are "
+                   "missed)\n",
+                   s.v_arrival_us[2], s.v_arrival_us[0], s.v_arrival_us[1], (unsigned long)s.v_arrivals);
+        }
         return;
     }
     printf("%s, %s%s", s.backend == RADIO_BACKEND_VIRTUAL ? "virtual base" : "LR2021",
@@ -1021,9 +1065,13 @@ static void print_status(void)
            (unsigned long)l->joins_sent, (unsigned long)l->joins_accepted, (unsigned long)l->scans,
            (unsigned long)l->slot_losses, (unsigned long)s.ctrl_received, s.ctrl_last_type);
     printf("  latest wake %ld us | skipped for lateness %lu (%lu sends) | longest preparation: send %u us, "
-           "listen %u us\n",
+           "listen %u us",
            (long)s.late_max_us, (unsigned long)s.late_over, (unsigned long)s.late_over_tx, s.prep_max_us[0],
            s.prep_max_us[1]);
+    if (s.tx_overhead_n > 0) {
+        printf(" | a send takes its airtime plus %d..%d us", s.tx_overhead_us[0], s.tx_overhead_us[1]);
+    }
+    printf("\n");
     printf("  radio errors %lu, restarts %lu, unfinished packets %lu "
            "| earpiece queue full %lu | stack free %lu bytes\n",
            (unsigned long)s.radio_errors,
