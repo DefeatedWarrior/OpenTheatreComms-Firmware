@@ -39,7 +39,7 @@
  * from standby (about 155 us), then the 48 us power ramp. The chip says it has finished about
  * 230 us after SetTx plus the airtime. Two packs on the air will pin it down to a few us: the
  * test base shows how far from the expected moment their packets arrive. */
-#define TX_START_US 220
+#define TX_START_US 180
 /* From the moment to listen to the receiver listening: the SetRx command (35 us), then about
  * 120 us to start. Early only costs a little listening; late misses the 16-bit preamble. */
 #define RX_START_US 160
@@ -59,6 +59,7 @@
 
 static StackType_t task_stack[RADIO_STACK_BYTES / sizeof(StackType_t)];
 static StaticTask_t task_tcb;
+static TaskHandle_t task_handle;
 
 typedef enum {
     CMD_BACKEND,
@@ -711,7 +712,6 @@ static void publish(void)
     memcpy(status.pair_name, plink.pair_name, sizeof status.pair_name);
     status.v_pair_open = (backend == RADIO_BACKEND_VIRTUAL || backend == RADIO_BACKEND_BASE) &&
                          otc_cell_pair_is_open(&v.cell);
-    status.stack_free = (uint32_t)uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
     taskENTER_CRITICAL(&status_lock);
     published = status;
     taskEXIT_CRITICAL(&status_lock);
@@ -900,8 +900,8 @@ static void radio_task(void *arg)
 void radio_start(void)
 {
     cmd_queue = xQueueCreateStatic(CMD_QUEUE, sizeof(radio_cmd_t), cmd_buffer, &cmd_storage);
-    xTaskCreateStaticPinnedToCore(radio_task, "radio", RADIO_STACK_BYTES / sizeof(StackType_t), NULL,
-                                  RADIO_PRIORITY, task_stack, &task_tcb, RADIO_CORE);
+    task_handle = xTaskCreateStaticPinnedToCore(radio_task, "radio", RADIO_STACK_BYTES / sizeof(StackType_t),
+                                                NULL, RADIO_PRIORITY, task_stack, &task_tcb, RADIO_CORE);
 }
 
 void radio_get_status(radio_status_t *out)
@@ -1011,6 +1011,8 @@ static void print_status(void)
 {
     radio_status_t s;
     radio_get_status(&s);
+    /* Measured here, not by the radio task: it scans the stack byte by byte, about 100 us. */
+    s.stack_free = task_handle ? (uint32_t)uxTaskGetStackHighWaterMark(task_handle) * sizeof(StackType_t) : 0;
     const otc_pack_link_stats_t *l = &s.link;
     if (s.backend == RADIO_BACKEND_OFF) {
         printf("radio paused\n");
