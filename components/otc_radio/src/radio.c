@@ -167,9 +167,11 @@ int otc_radio_start(otc_radio_t *radio, void *context, const otc_radio_config_t 
     STEP("packet type FLRC", lr20xx_radio_common_set_pkt_type(c, LR20XX_RADIO_COMMON_PKT_TYPE_FLRC));
     STEP("frequency", lr20xx_radio_common_set_rf_freq(c, cfg->freq_hz));
     STEP("FLRC modulation", lr20xx_radio_flrc_set_modulation_params(c, &MOD));
-    /* Semtech's fix for FLRC below 2 Mb/s. It must follow the modulation setting, which
-     * resets it. */
-    STEP("FLRC sampling fix", lr20xx_workarounds_flrc_configure_double_rate_sampling(c, true));
+    /* Semtech's double-rate sampling is for FLRC at 2.05 Mb/s and below (lr20xx_workarounds.h).
+     * Turned on at 2.6 Mb/s it slowed every packet to 1.625 Mb/s (DECISIONS.md, 2026-12-05). It
+     * must follow the modulation setting, which resets it. */
+    STEP("FLRC sampling", lr20xx_workarounds_flrc_configure_double_rate_sampling(
+                              c, MOD.br_bw >= LR20XX_RADIO_FLRC_BR_1_300_BW_1_333));
     const lr20xx_radio_flrc_pkt_params_t pkt = pkt_params(cfg->max_payload);
     STEP("FLRC packet format", lr20xx_radio_flrc_set_pkt_params(c, &pkt));
     STEP("sync word", lr20xx_radio_flrc_set_syncword(c, 1, cfg->sync_word));
