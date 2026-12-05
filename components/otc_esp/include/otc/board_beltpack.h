@@ -56,10 +56,12 @@
 #define BP_MAIN_ACC_INT2 11
 
 /* Top board expander (0x20) pins */
-#define BP_TOP_KEY1 0 /* low = pressed */
-#define BP_TOP_KEY2 1
-#define BP_TOP_KEY3 2
-#define BP_TOP_KEY4 3
+/* Mirrored: the key the case marks 1 is on P03 and key 4 on P00 (found on the first top board,
+ * DECISIONS.md, 2026-12-05). Low = pressed. */
+#define BP_TOP_KEY1 3
+#define BP_TOP_KEY2 2
+#define BP_TOP_KEY3 1
+#define BP_TOP_KEY4 0
 #define BP_TOP_OLED_RESET 4 /* low = reset */
 #define BP_TOP_LED_EN 5     /* high = LED driver enabled (pulled up at power-on) */
 
