@@ -390,6 +390,13 @@ addresses, and the netlist confirms them.
   a key that does not listen shows no level and its dial skips it, since its level would change nothing. Pressing a
   listen-only key says "Listen only" for 2 s, as a locked pack says "Locked". These pack behaviours are my reading of
   the brief, for Will to change.
+- **2026-12-05. Releases carry the hardware test apps, and the browser flasher runs them.** Each release builds
+  `bringup/beltpack_test` and `bringup/base_test` as full images beside the firmware, and `flasher.json` lists them,
+  so a board can be checked without ESP-IDF: the flasher installs a test app and runs its menu in a console on the
+  page over Web Serial. The page opens the port with the reset lines released, so connecting doesn't restart the
+  board, and ends each command with a carriage return, as a terminal does. The base test is built twice, because an
+  ESP32-P4 before revision 3.0 can't run firmware built for later chips: once with ESP-IDF 6.1's default minimum,
+  revision 3.1, and once for revisions 0.x and 1.x. A revision 3.0 chip runs neither and needs its own build.
 
 ## 4. Waiting on Will
 

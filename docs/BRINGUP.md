@@ -2,8 +2,31 @@
 
 How to flash the test apps, what each test should show, and what a failure usually means.
 
-**Status:** both test apps build and cover every test in the brief. Nothing here has run on real boards yet: treat
-the first session as a test of the test apps too, and send the log whatever happens.
+**Status:** both test apps build and cover every test in the brief. The beltpack app has run on real packs since
+2026-12-03, and some of its limits come from those runs; the base station app has not run on a NANO yet. Treat a
+first session as a test of the test apps too, and send the log whatever happens.
+
+## From the browser, with no ESP-IDF
+
+Every release carries the test apps, and the [flasher](https://defeatedwarrior.github.io/flasher.html#beltpack-test)
+installs one and runs it in a console on the page, from Chrome or Edge on a computer:
+
+1. In the flasher's **Hardware tests** section, pick the board: the beltpack, or the base station build that suits
+   its ESP32-P4 ([which build](#which-build-check-the-esp32-p4s-revision-first)).
+2. Plug the board in. A beltpack that has never had firmware only stays on while its side button is held, so hold it
+   from plugging in until the install has finished; its port may appear and vanish until then, and installing still
+   works. A base station needs the NANO's USB-C port and no buttons.
+3. Click **Install** and choose the port. Like any install from the browser, it erases the board's settings and
+   pairing.
+4. Close the install window, click **Connect** and choose the same port. Opening the port doesn't restart the board,
+   and the console reconnects by itself when the board restarts.
+5. Click **Automatic tests** and fix what they find, then **All tests** for the hands-on ones. Or type a test's name
+   or number, with any settings after it (`ping 10 500`). The tests, and what their results mean, are the same as
+   from a terminal: see the tables below.
+6. **Save the log** to keep the results or send them.
+
+For the radio tests with two boards, open the page in a second window and connect it to the other board. When a
+beltpack passes, install the beltpack firmware from the top of the same page.
 
 ## One-time setup on the Mac
 
@@ -43,8 +66,9 @@ The regulator is only on while the side button is held or the firmware holds it 
 
 5. When the test menu appears, let go. The app has latched the power on.
 
-If no port appears, or it keeps appearing and vanishing (a blank module restarts in a loop): unplug, short test pad
-**TP7 (IO0) to ground**, hold the side button, plug in, and flash. Remove the short afterwards.
+A blank module restarts over and over, so its port can appear and vanish every second or two. Flashing usually works
+anyway: on a new pack on 2026-12-05 it did at the first attempt. If it doesn't, or no port appears at all: unplug,
+short test pad **TP7 (IO0) to ground**, hold the side button, plug in, and flash. Remove the short afterwards.
 
 Later flashes should need no button: the app latches the power pin so it survives the restart into the flashing mode.
 That is not proven on hardware yet. If the port vanishes part-way through a flash, hold the button and try again, and
@@ -247,13 +271,19 @@ python -m esptool -p /dev/cu.usbmodemXXXX chip-id
 
 It prints a line like `Chip type: ESP32-P4 (revision v1.3)`. (The port may be named `/dev/cu.wchusbserial…`.)
 
+The standard build needs revision 3.1 or later, ESP-IDF 6.1's default. A revision 3.0 chip runs neither build: build
+the standard one with **Minimum Supported ESP32-P4 Revision** set to v3.0 (`idf.py menuconfig`).
+
+The browser flasher can't show the revision. Install the revision 3.1 build first; if the console then shows
+`chip revision check failed`, or the board never reaches the test menu, install the 0.x and 1.x build instead.
+
 ### Build and flash
 
 ```bash
 cd Firmware/bringup/base_test
 ```
 
-Revision 3.0 or later:
+Revision 3.1 or later:
 
 ```bash
 idf.py -p /dev/cu.usbmodemXXXX build flash monitor

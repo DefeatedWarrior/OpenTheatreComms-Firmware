@@ -15,6 +15,7 @@
 **Beltpacks · base stations · a mixer server** — everyone on a channel talks and hears at once, hands free, on 917–928 MHz.
 
 [**Install in your browser**](https://defeatedwarrior.github.io/flasher.html#beltpack) ·
+[Test a board](https://defeatedwarrior.github.io/flasher.html#beltpack-test) ·
 [Hardware](https://github.com/DefeatedWarrior/OpenTheatreComms-Beltpack) ·
 [Using it](docs/OPERATING.md) ·
 [How it works](docs/ARCHITECTURE.md) ·
@@ -141,6 +142,10 @@ A board that has never been flashed needs its side button held while it is plugg
 regulator only stays on while the button or the firmware holds it; if no port appears, short test pad **TP7 (IO0)**
 to ground as well. See [BRINGUP.md](docs/BRINGUP.md#first-flash-of-a-new-board).
 
+The same page has the [**hardware tests**](https://defeatedwarrior.github.io/flasher.html#beltpack-test), for a newly
+built or repaired beltpack or base station: it installs the board's test app and runs its tests in a console on
+the page, part by part, and saves the log. See [BRINGUP.md](docs/BRINGUP.md#from-the-browser-with-no-esp-idf).
+
 ## 🛠 Build from source
 
 You need [ESP-IDF v6.1](https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/get-started/) for the boards, and
@@ -211,7 +216,7 @@ apart.
 | [OPERATING.md](docs/OPERATING.md) | Using the system during a show: controls, menu, pairing, setup mode, screen, lights, the server |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it works and where each part lives in the code, with the state of each |
 | [PROTOCOL.md](docs/PROTOCOL.md) | The radio frame, packet formats, joining, pairing, control messages, base-to-server datagrams |
-| [BRINGUP.md](docs/BRINGUP.md) | Flashing and testing boards by hand, step by step |
+| [BRINGUP.md](docs/BRINGUP.md) | Testing a new board part by part, from the browser or a terminal |
 | [DECISIONS.md](docs/DECISIONS.md) | Why things are the way they are, dated |
 
 ## 🚀 Making a release
@@ -224,10 +229,11 @@ apart.
    git push origin v0.2.0
    ```
 
-The **Release** workflow builds the beltpack with that version and publishes a GitHub Release with the full image,
-the update file, `flasher.json` and checksums. Versions before 1.0 are marked as pre-releases. The
-[flasher](https://defeatedwarrior.github.io/flasher.html#beltpack) picks the new release up within a few hours, or at
-once when its "OpenTheatreComms firmware" workflow is run by hand. `tools/release.sh` makes the same files locally.
+The **Release** workflow builds the beltpack and the hardware test apps with that version and publishes a GitHub
+Release with their full images, the beltpack's update file, `flasher.json` and checksums. Versions before 1.0 are
+marked as pre-releases. The [flasher](https://defeatedwarrior.github.io/flasher.html#beltpack) picks the new release
+up within a few hours, or at once when its "OpenTheatreComms firmware" workflow is run by hand. `tools/release.sh`
+makes the same files locally.
 
 ## ⚖️ Licence
 
