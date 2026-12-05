@@ -35,15 +35,19 @@
  * scratch it is six SPI commands, up to 380 us at 12 MHz; usually it is only the ones that
  * change (lr_clean below), up to 240 us for a send and 35 us for a listen. */
 #define PREP_LEAD_US 650
-/* From the moment to send to the first bit on air: the SetTx command (35 us), the chip's start
- * from standby (about 155 us), then the 48 us power ramp. The chip says it has finished about
- * 230 us after SetTx plus the airtime. Two packs on the air will pin it down to a few us: the
- * test base shows how far from the expected moment their packets arrive. */
+/* From the moment to send to the first bit on air: the SetTx command, the chip's start from
+ * standby and its power ramp. Measured with two packs (DECISIONS.md, 2026-12-05): at 220 their
+ * packets reached the test base 80 us early, twice a 40 us error (once in the beacon they align
+ * to, once in their own packet). Only this can be that far out: the interrupt below cannot come
+ * before the packet's sync word and header are in. The chip says it has finished about 255 us
+ * after the moment to send plus the airtime. */
 #define TX_START_US 180
 /* From the moment to listen to the receiver listening: the SetRx command (35 us), then about
  * 120 us to start. Early only costs a little listening; late misses the 16-bit preamble. */
 #define RX_START_US 160
-/* From the end of the sync word on air to our timestamp of the chip's interrupt. */
+/* From the end of the sync word on air to our timestamp of the chip's interrupt, which comes
+ * once the 16-bit header is in as well (8 us), plus the chip's latency and ours. Not measured
+ * on its own: two packs show only its sum with TX_START_US. */
 #define SYNC_IRQ_US 10
 /* Later than this for a transmission and it would run into the next pack's slot: skip it.
  * Below the base's 40 us receive guard. */
