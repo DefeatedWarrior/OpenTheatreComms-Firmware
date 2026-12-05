@@ -125,6 +125,7 @@ int otc_radio_start(otc_radio_t *radio, void *context, const otc_radio_config_t 
     }
     radio->context = context;
     radio->cfg = *cfg;
+    radio->pkt_len = 0;
     if (info != NULL) {
         *info = (otc_radio_info_t){.step = "reset"};
     }
@@ -174,6 +175,7 @@ int otc_radio_start(otc_radio_t *radio, void *context, const otc_radio_config_t 
                               c, MOD.br_bw >= LR20XX_RADIO_FLRC_BR_1_300_BW_1_333));
     const lr20xx_radio_flrc_pkt_params_t pkt = pkt_params(cfg->max_payload);
     STEP("FLRC packet format", lr20xx_radio_flrc_set_pkt_params(c, &pkt));
+    radio->pkt_len = cfg->max_payload;
     STEP("sync word", lr20xx_radio_flrc_set_syncword(c, 1, cfg->sync_word));
     if (info != NULL) {
         info->step = "transmit power";
@@ -196,14 +198,22 @@ int otc_radio_start(otc_radio_t *radio, void *context, const otc_radio_config_t 
     return OTC_RADIO_OK;
 }
 
+/* Give the chip a packet length, and remember it (0 if the command failed: not known). */
+static int set_length(otc_radio_t *radio, uint16_t len)
+{
+    const lr20xx_radio_flrc_pkt_params_t pkt = pkt_params(len);
+    int err = result(lr20xx_radio_flrc_set_pkt_params(radio->context, &pkt));
+    radio->pkt_len = err == OTC_RADIO_OK ? len : 0;
+    return err;
+}
+
 int otc_radio_prepare_send(otc_radio_t *radio, const uint8_t *data, uint16_t len)
 {
     if (data == NULL || len < OTC_RADIO_PAYLOAD_MIN || len > OTC_RADIO_PAYLOAD_MAX) {
         return OTC_RADIO_ERR_ARG;
     }
     void *c = radio->context;
-    const lr20xx_radio_flrc_pkt_params_t pkt = pkt_params(len);
-    int err = result(lr20xx_radio_flrc_set_pkt_params(c, &pkt));
+    int err = set_length(radio, len);
     if (err == OTC_RADIO_OK) {
         err = result(lr20xx_radio_fifo_clear_tx(c));
     }
@@ -226,11 +236,36 @@ int otc_radio_send(otc_radio_t *radio, const uint8_t *data, uint16_t len)
 
 int otc_radio_prepare_listen(otc_radio_t *radio)
 {
-    void *c = radio->context;
-    const lr20xx_radio_flrc_pkt_params_t pkt = pkt_params(radio->cfg.max_payload);
-    int err = result(lr20xx_radio_flrc_set_pkt_params(c, &pkt));
+    int err = set_length(radio, radio->cfg.max_payload);
     if (err == OTC_RADIO_OK) {
-        err = result(lr20xx_radio_fifo_clear_rx(c));
+        err = result(lr20xx_radio_fifo_clear_rx(radio->context));
+    }
+    return err;
+}
+
+int otc_radio_stage_send(otc_radio_t *radio, const uint8_t *data, uint16_t len)
+{
+    if (data == NULL || len < OTC_RADIO_PAYLOAD_MIN || len > OTC_RADIO_PAYLOAD_MAX) {
+        return OTC_RADIO_ERR_ARG;
+    }
+    int err = radio->pkt_len == len ? OTC_RADIO_OK : set_length(radio, len);
+    if (err == OTC_RADIO_OK) {
+        err = result(lr20xx_radio_fifo_write_tx(radio->context, data, len));
+    }
+    return err;
+}
+
+int otc_radio_stage_listen(otc_radio_t *radio)
+{
+    return radio->pkt_len == radio->cfg.max_payload ? OTC_RADIO_OK : set_length(radio, radio->cfg.max_payload);
+}
+
+int otc_radio_reset_fifos(otc_radio_t *radio)
+{
+    radio->pkt_len = 0;
+    int err = result(lr20xx_radio_fifo_clear_rx(radio->context));
+    if (err == OTC_RADIO_OK) {
+        err = result(lr20xx_radio_fifo_clear_tx(radio->context));
     }
     return err;
 }

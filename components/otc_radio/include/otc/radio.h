@@ -56,6 +56,7 @@ typedef struct {
 typedef struct {
     void *context; /* passed to Semtech's driver */
     otc_radio_config_t cfg;
+    uint16_t pkt_len; /* the packet length the chip was last given; 0 when not known */
 } otc_radio_t;
 
 /* A received packet's measurements. */
@@ -87,6 +88,18 @@ int otc_radio_prepare_send(otc_radio_t *radio, const uint8_t *data, uint16_t len
 int otc_radio_start_send(otc_radio_t *radio);
 int otc_radio_prepare_listen(otc_radio_t *radio);
 int otc_radio_start_listen(otc_radio_t *radio, uint32_t timeout_ms);
+
+/* The slow halves again, for a tight schedule of operations (the TDMA frame): only what
+ * changes from one operation to the next. The packet length is sent only when it differs from
+ * the last one the chip was given, and the FIFOs are not cleared first. The caller keeps them
+ * empty: otc_radio_reset_fifos after anything that can leave bytes behind (a send that was
+ * loaded but never finished, a listen stopped part-way through a packet, a packet that failed
+ * its CRC or length check). */
+int otc_radio_stage_send(otc_radio_t *radio, const uint8_t *data, uint16_t len);
+int otc_radio_stage_listen(otc_radio_t *radio);
+
+/* Empty both FIFOs, and forget the packet length so that the next stage_ call sends it. */
+int otc_radio_reset_fifos(otc_radio_t *radio);
 
 /* Read and clear the pending interrupt flags. */
 int otc_radio_irq(otc_radio_t *radio, uint32_t *flags);
