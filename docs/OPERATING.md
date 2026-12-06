@@ -130,6 +130,13 @@ The + beside the charge shows only while the charger is charging. When the cell 
 right status light turns green, and it starts again only once the cell falls to about 4.05 V. On USB the pack runs
 from USB rather than the cell, so that takes a long time: a pack left plugged in can sit in the low 90s with no +.
 
+### If a pack restarts by itself
+
+A pack restarts itself if part of its firmware stops for more than a few seconds, and comes back in its slot with the
+same settings. If the top board's cable comes loose, the keys, screen and lights stop and come back on their own
+once it is pushed home. Each restart after a crash, a stuck task or a dip in power is counted: the `faults` console
+command, or "Fault restarts" on the setup page, shows how many and the latest, for the show report.
+
 ## Mixer server
 
 The server mixes for every base that sends it frames: audio, calls, Reply and the talk lights, with each pack's name

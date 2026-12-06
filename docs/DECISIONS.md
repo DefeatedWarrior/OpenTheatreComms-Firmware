@@ -483,6 +483,14 @@ addresses, and the netlist confirms them.
   On the two packs: joined at the first request; over 27 s 1,370 uplinks, none skipped, no beacon or downlink lost,
   arrivals -3..+4 us. Neighbouring uplinks need a third pack to test.
 
+- **2026-12-07. A stuck task restarts the pack.** The task watchdog used to log only, so a hung task left a pack
+  latched on and silent until someone pulled it. It now restarts the pack (3 s timeout). The radio and audio tasks
+  stay free of watchdog calls, whose code is in flash: the control loop feeds the watchdog only while their loop
+  counters move, and records which one stopped. Restarts after a crash, watchdog or brownout are counted in NVS
+  (`faults`, and the setup page), so a failure in a show can be explained afterwards; the 07:4C switch-offs will
+  show as brownouts there if a USB dip is the cause. A top board or gauge that did not answer at switch-on is
+  looked for again every second. Built, not yet run on a pack.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

@@ -185,7 +185,17 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
   `components/otc_settings` and loaded before audio starts. A stored value the firmware no longer allows falls back
   to its default; a broken store means defaults, not a pack that will not start. Written only when someone changes a
   setting, from the console task, never from audio or radio.
-- **Faults:** a chip that does not answer is logged and worked around; it never stops audio or the console.
+- **Faults:** a chip that does not answer is logged and worked around; it never stops audio or the console. The UI
+  task looks for a missing top board or fuel gauge again every second, and counts the top board gone after half a
+  second of failed reads, so a loose cable mends itself without a restart.
+- **Watchdog:** the task watchdog (3 s, then a restart) watches both idle tasks and the control loop. The control
+  loop feeds it only while the radio, audio and UI tasks' loop counters keep moving (`device_watch_poll`), so a task
+  that hangs or deadlocks restarts the pack within about 5 s; PWR_HOLD stays latched through the restart. The radio
+  and audio tasks never call the watchdog themselves. `bench` and `timing` hold the check while they starve those
+  tasks, and the watchdog only reports during them.
+- **Fault record:** a start after a crash, a watchdog or a brownout adds one to a count in NVS and keeps the latest
+  (kind, firmware version, and which task was stuck, passed through RTC memory). The `faults` console command and
+  the setup page's status show it.
 - **Now:** mic to Opus to the uplink, and the downlink to the playout buffer, Opus and the earpiece, with a console
   (`stats`, `watch`, `show`, `set`, `radio`) to change settings and read CPU time per frame, stack use, levels and
   the link's counters, and `bench` to time Opus on the chip itself. `set loop codec` joins the two halves back to
