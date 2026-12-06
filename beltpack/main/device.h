@@ -58,6 +58,15 @@ void device_power_off(void);
 /* Erase NVS and restart. Does not return. */
 void device_factory_reset(void);
 
+/* The watchdog is about to restart the pack because this task stopped: the next start records it. */
+void device_note_stuck(const char *task);
+/* Restarts after a crash, watchdog or brownout since the count was cleared, and the latest. */
+uint32_t device_faults(const char **last);
+/* Keep the watchdog fed while a test command (bench, timing) holds up the radio or audio task. */
+void device_watch_hold(bool hold);
+/* Call from the main loop every 20 ms: feeds the task watchdog while every task is alive. */
+void device_watch_poll(uint32_t now);
+
 /* 32 hex digits to a key; false if not that. */
 bool device_parse_key(const char *s, uint8_t key[OTC_KEY_BYTES]);
 

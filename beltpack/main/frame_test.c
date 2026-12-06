@@ -14,6 +14,7 @@
  * while flash is written, which holds up anything not in internal RAM).
  */
 #include "frame_test.h"
+#include "device.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -235,7 +236,9 @@ static int cmd_timing(int argc, char **argv)
         done = xSemaphoreCreateCountingStatic(2, 0, &done_storage);
         started = true;
     }
+    device_watch_hold(true); /* the Opus load holds up live audio */
     if (!radio_pause(true)) {
+        device_watch_hold(false);
         printf("the radio task did not pause\n");
         return 1;
     }
@@ -245,6 +248,7 @@ static int cmd_timing(int argc, char **argv)
     if (opus && !bench_load(true)) {
         printf("could not start the Opus load\n");
         radio_pause(false);
+        device_watch_hold(false);
         return 1;
     }
     TaskHandle_t ft = NULL;
@@ -266,6 +270,7 @@ static int cmd_timing(int argc, char **argv)
         bench_load(false);
     }
     radio_pause(false);
+    device_watch_hold(false);
     printf("How late the radio task woke, microseconds (0 = on time):\n");
     printf("  event          count     0    1  2-4  5-9 10-49 50-999 1000+  avg    max  over guard\n");
     print_late("beacon window", &job.open);

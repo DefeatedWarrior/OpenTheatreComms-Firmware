@@ -261,6 +261,14 @@ static void radio_loop(const int16_t *mic, int16_t *out, audio_stats_t *frame)
     decode_next(out, frame);
 }
 
+/* Counts the audio task's loops, for the watchdog; stays 0 if audio never started. */
+static volatile uint32_t heartbeat;
+
+uint32_t audio_heartbeat(void)
+{
+    return heartbeat;
+}
+
 static void audio_task(void *arg)
 {
     (void)arg;
@@ -268,6 +276,7 @@ static void audio_task(void *arg)
     uint16_t seq = 0;
     int64_t last_start = 0;
     for (;;) {
+        heartbeat++;
         audio_cmd_t cmd;
         while (xQueueReceive(cmd_queue, &cmd, 0) == pdTRUE) {
             apply(&cmd);

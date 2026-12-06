@@ -130,7 +130,7 @@ async function loadStatus() {
   const rows = [
     ['Firmware', s.version], ['Built', s.built], ['ESP-IDF', s.idf], ['Running from', s.slot],
     ['Pack ID', s.id], ['Battery', s.battery < 0 ? 'unknown' : s.battery + ' %'],
-    ['Last start', s.last_start], ['Up for', s.uptime_s + ' s'], ['Free memory', s.heap_free + ' bytes'],
+    ['Last start', s.last_start], ['Fault restarts', s.faults + (s.faults ? ' (latest: ' + s.last_fault + ')' : '')], ['Up for', s.uptime_s + ' s'], ['Free memory', s.heap_free + ' bytes'],
   ];
   $('status').replaceChildren(...rows.flatMap(([k, v]) => {
     const dt = document.createElement('dt'); dt.textContent = k;

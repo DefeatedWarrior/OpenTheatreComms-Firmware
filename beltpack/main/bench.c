@@ -18,6 +18,7 @@
  * for the run only, so the pack does not carry them for good (setup mode's Wi-Fi needs them).
  */
 #include "bench.h"
+#include "device.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -331,7 +332,9 @@ static int cmd_bench(int argc, char **argv)
     /* A fresh task every run, so its stack starts out filled with the known pattern again. */
     TaskHandle_t t = xTaskCreateStaticPinnedToCore(bench_task, "bench", BENCH_STACK_BYTES / sizeof(StackType_t),
                                                    NULL, BENCH_PRIORITY, stack, &tcb, BENCH_CORE);
+    device_watch_hold(true); /* live audio stops while this runs */
     xSemaphoreTake(done, portMAX_DELAY);
+    device_watch_hold(false);
     vTaskDelete(t);
     give_memory();
     printf("Deepest stack: %lu of %d bytes. Live audio was paused during the run.\n",

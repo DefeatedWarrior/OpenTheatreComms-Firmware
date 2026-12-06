@@ -54,3 +54,8 @@ CONFIG_LWIP_IRAM_OPTIMIZATION=n
 # ...and its buffers in PSRAM: internal RAM left after the show's static buffers is too little
 # for Wi-Fi, lwIP and the web server together.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+
+# A stuck task restarts the pack instead of leaving it latched on and silent: the main loop feeds
+# the watchdog only while the radio, audio and UI tasks are alive (device.c, device_watch_poll).
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=3

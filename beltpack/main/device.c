@@ -6,12 +6,16 @@
 #include <string.h>
 
 #include "audio.h"
+#include "radio.h"
+#include "ui_task.h"
 #include "driver/gpio.h"
 #include "esp_attr.h"
+#include "esp_app_desc.h"
 #include "esp_console.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
@@ -30,6 +34,15 @@ static const uint8_t DEV_KEY[OTC_KEY_BYTES] = {'O', 'T', 'C', ' ', 'd', 'e', 'v'
 #define SETUP_MAGIC 0x5e7a9b1cu
 static RTC_NOINIT_ATTR uint32_t boot_request;
 
+/* Which task the watchdog found stuck, for the next start to record (device_note_stuck). */
+#define STUCK_MAGIC 0x57c4ed01u
+static RTC_NOINIT_ATTR uint32_t stuck_magic;
+static RTC_NOINIT_ATTR char stuck_task[12];
+
+/* The last start that followed a fault, kept in NVS for the `faults` command and setup mode. */
+static char last_fault[48];
+static uint32_t fault_count;
+
 static nvs_handle_t nvs;
 static bool nvs_ok;
 static bool paired;
@@ -39,10 +52,79 @@ static char name[DEVICE_NAME_MAX + 1];
 static uint8_t key_profile[OTC_KEY_PROFILE_BYTES];
 static bool setup_requested;
 
+static const char *fault_name(esp_reset_reason_t why)
+{
+    switch (why) {
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "low voltage";
+    default: return NULL; /* switched on, restarted on purpose, or woken: not a fault */
+    }
+}
+
+/* A start after a crash, a watchdog or a brownout: counted and kept, so a failure in a show can
+ * be explained afterwards. One small NVS write, only on such a start. */
+static void record_fault(esp_reset_reason_t why, const char *stuck)
+{
+    size_t len = sizeof last_fault;
+    if (nvs_get_str(nvs, "fault", last_fault, &len) != ESP_OK) {
+        last_fault[0] = '\0';
+    }
+    nvs_get_u32(nvs, "faults", &fault_count);
+    const char *what = fault_name(why);
+    if (what == NULL) {
+        return;
+    }
+    fault_count++;
+    const esp_app_desc_t *app = esp_app_get_description();
+    if (stuck[0]) {
+        snprintf(last_fault, sizeof last_fault, "%s (%s stuck), %.16s", what, stuck, app->version);
+    } else {
+        snprintf(last_fault, sizeof last_fault, "%s, %.16s", what, app->version);
+    }
+    ESP_LOGW(TAG, "started after a fault: %s (%lu so far)", last_fault, (unsigned long)fault_count);
+    if (nvs_set_str(nvs, "fault", last_fault) != ESP_OK || nvs_set_u32(nvs, "faults", fault_count) != ESP_OK ||
+        nvs_commit(nvs) != ESP_OK) {
+        ESP_LOGW(TAG, "fault not stored");
+    }
+}
+
+void device_note_stuck(const char *task)
+{
+    snprintf(stuck_task, sizeof stuck_task, "%s", task);
+    stuck_magic = STUCK_MAGIC;
+}
+
+uint32_t device_faults(const char **last)
+{
+    *last = last_fault;
+    return fault_count;
+}
+
+static bool clear_faults(void)
+{
+    last_fault[0] = '\0';
+    fault_count = 0;
+    if (!nvs_ok) {
+        return false;
+    }
+    nvs_erase_key(nvs, "fault");
+    nvs_erase_key(nvs, "faults");
+    return nvs_commit(nvs) == ESP_OK;
+}
+
 void device_init(void)
 {
-    setup_requested = boot_request == SETUP_MAGIC && esp_reset_reason() == ESP_RST_SW;
+    esp_reset_reason_t why = esp_reset_reason();
+    setup_requested = boot_request == SETUP_MAGIC && why == ESP_RST_SW;
     boot_request = 0; /* a crash in setup mode comes back to the show */
+    char stuck[sizeof stuck_task + 1] = "";
+    if (stuck_magic == STUCK_MAGIC) {
+        memcpy(stuck, stuck_task, sizeof stuck_task);
+    }
+    stuck_magic = 0;
     memcpy(net_key, DEV_KEY, sizeof net_key);
     otc_key_profile_t keys[OTC_NUM_KEYS];
     otc_key_profile_default(keys);
@@ -52,6 +134,7 @@ void device_init(void)
         ESP_LOGE(TAG, "no NVS: development network, no name");
         return;
     }
+    record_fault(why, stuck);
     uint16_t id;
     size_t len = sizeof net_key;
     uint8_t key[OTC_KEY_BYTES];
@@ -305,6 +388,82 @@ static int cmd_setup(int argc, char **argv)
     return 0;
 }
 
+/* ---- Watchdog ----
+ * The task watchdog (sdkconfig.defaults: 3 s, then a restart) watches the idle tasks and the
+ * main loop. The main loop feeds it only while the radio, audio and UI tasks are all still going
+ * round, judged by their heartbeats, so a task that hangs or deadlocks restarts the pack within
+ * about 5 s instead of leaving it latched on and silent. The radio and audio tasks never call
+ * the watchdog themselves: nothing from flash in their timed paths. */
+#define STUCK_AFTER_MS 2000
+
+static volatile bool watch_held;
+
+void device_watch_hold(bool hold)
+{
+    watch_held = hold;
+    /* A test can also keep the idle task and this loop off the CPU: report, don't restart. */
+    const esp_task_wdt_config_t cfg = {.timeout_ms = CONFIG_ESP_TASK_WDT_TIMEOUT_S * 1000,
+                                       .idle_core_mask = (1u << portNUM_PROCESSORS) - 1,
+                                       .trigger_panic = !hold};
+    esp_task_wdt_reconfigure(&cfg);
+}
+
+typedef struct {
+    const char *name;
+    uint32_t (*beat)(void);
+    uint32_t seen, changed_at;
+} watched_t;
+
+void device_watch_poll(uint32_t now)
+{
+    static watched_t tasks[] = {{.name = "radio", .beat = radio_heartbeat}, {.name = "audio", .beat = audio_heartbeat}, {.name = "ui", .beat = ui_heartbeat}};
+    static bool subscribed;
+    if (!subscribed) {
+        subscribed = esp_task_wdt_add(NULL) == ESP_OK;
+        for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; i++) {
+            tasks[i].changed_at = now;
+        }
+    }
+    bool ok = true;
+    for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; i++) {
+        watched_t *t = &tasks[i];
+        uint32_t b = t->beat();
+        if (b != t->seen || b == 0 || watch_held) { /* 0: never started, nothing to watch */
+            t->seen = b;
+            t->changed_at = now;
+        } else if (now - t->changed_at >= STUCK_AFTER_MS && ok) {
+            ok = false;
+            static const char *told;
+            if (told != t->name) {
+                told = t->name;
+                ESP_LOGE(TAG, "%s task stuck for %lu ms: the watchdog will restart the pack", t->name,
+                         (unsigned long)(now - t->changed_at));
+                device_note_stuck(t->name);
+            }
+        }
+    }
+    if (ok && subscribed) {
+        esp_task_wdt_reset();
+    }
+}
+
+static int cmd_faults(int argc, char **argv)
+{
+    if (argc == 2 && strcmp(argv[1], "clear") == 0) {
+        bool ok = clear_faults();
+        printf(ok ? "faults cleared\n" : "could not clear\n");
+        return ok ? 0 : 1;
+    }
+    printf("this start: %s\n", fault_name(esp_reset_reason()) ? fault_name(esp_reset_reason()) : "normal");
+    if (fault_count == 0) {
+        printf("no faults recorded\n");
+    } else {
+        printf("%lu fault restarts recorded, the latest: %s ('faults clear' to reset)\n", (unsigned long)fault_count,
+               last_fault);
+    }
+    return 0;
+}
+
 static int cmd_factory_reset(int argc, char **argv)
 {
     if (argc != 2 || strcmp(argv[1], "yes") != 0) {
@@ -321,6 +480,7 @@ void device_register(void)
         {.command = "pair", .help = "show or set the network this pack belongs to", .func = cmd_pair},
         {.command = "name", .help = "show or set this pack's own name ('name -' clears it)", .func = cmd_name},
         {.command = "setup", .help = "restart into setup mode (Wi-Fi hotspot and set-up pages)", .func = cmd_setup},
+        {.command = "faults", .help = "restarts after a crash, watchdog or low voltage ('faults clear')", .func = cmd_faults},
         {.command = "factory_reset", .help = "erase settings, pairing, name and keys, then restart", .func = cmd_factory_reset},
     };
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) {

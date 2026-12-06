@@ -323,6 +323,12 @@ static esp_err_t api_status(httpd_req_t *req)
     json_string(req, running ? running->label : "?");
     httpd_resp_sendstr_chunk(req, ",\"last_start\":");
     json_string(req, reset_reason());
+    const char *fault;
+    uint32_t faults = device_faults(&fault);
+    httpd_resp_sendstr_chunk(req, ",\"last_fault\":");
+    json_string(req, faults ? fault : "none");
+    snprintf(buf, sizeof buf, ",\"faults\":%lu", (unsigned long)faults);
+    httpd_resp_sendstr_chunk(req, buf);
     snprintf(buf, sizeof buf,
              ",\"id\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"paired\":%s,\"net_id\":%u,\"battery\":%d,"
              "\"uptime_s\":%lu,\"heap_free\":%lu}",

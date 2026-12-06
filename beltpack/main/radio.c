@@ -825,6 +825,9 @@ static void handle(const radio_cmd_t *cmd)
     }
 }
 
+/* Counts the radio task's loops, for the watchdog (device_watch_poll). */
+static volatile uint32_t heartbeat;
+
 static void radio_task(void *arg)
 {
     (void)arg;
@@ -834,6 +837,7 @@ static void radio_task(void *arg)
     bool answered_seen = false;
     uint32_t ops = 0;
     for (;;) {
+        heartbeat++;
         radio_cmd_t cmd;
         bool handled = false;
         while (xQueueReceive(cmd_queue, &cmd, 0) == pdTRUE) {
@@ -845,7 +849,8 @@ static void radio_task(void *arg)
         }
         if (backend == RADIO_BACKEND_OFF) {
             publish();
-            if (xQueueReceive(cmd_queue, &cmd, portMAX_DELAY) == pdTRUE) {
+            /* Not forever: the loop's heartbeat tells the watchdog the task is alive. */
+            if (xQueueReceive(cmd_queue, &cmd, pdMS_TO_TICKS(500)) == pdTRUE) {
                 handle(&cmd);
             }
             continue;
@@ -900,6 +905,11 @@ static void radio_task(void *arg)
 }
 
 /* ================= Interface ================= */
+
+uint32_t radio_heartbeat(void)
+{
+    return heartbeat;
+}
 
 void radio_start(void)
 {

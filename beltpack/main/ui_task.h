@@ -18,6 +18,9 @@ void ui_start_setup(otc_i2c_t *bus, otc_tca9555_t *main_expander, const otc_ui_s
 int ui_battery_pct(void);
 
 /* Adds the `battery` console command. */
+/* Goes up every UI tick (20 ms) while the show's UI runs; 0 if it never started. */
+uint32_t ui_heartbeat(void);
+
 void ui_register(void);
 
 #endif

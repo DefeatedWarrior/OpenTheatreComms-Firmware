@@ -98,6 +98,8 @@ typedef struct {
 void radio_start(void);
 
 void radio_get_status(radio_status_t *out);
+/* Goes up every time round the radio task's loop (at least twice a second while it runs). */
+uint32_t radio_heartbeat(void);
 
 /* Talk keys held open (bit n = key n+1). Until the pack's keys are wired in, set from the
  * console; audio is sent only while one is open. */

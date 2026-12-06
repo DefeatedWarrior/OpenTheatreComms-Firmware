@@ -76,6 +76,8 @@ void audio_get_settings(audio_settings_t *out);
 
 /* Copy the counters; if `reset`, start them again from zero. */
 void audio_get_stats(audio_stats_t *out, bool reset);
+/* Goes up every 20 ms frame while the audio task runs; 0 if it never started. */
+uint32_t audio_heartbeat(void);
 
 /* For the radio task. Neither blocks, and both work (doing nothing) if audio is not running. */
 

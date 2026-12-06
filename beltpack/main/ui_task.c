@@ -66,6 +66,10 @@ static otc_max17048_reading_t last_reading;
 static bool have_reading;
 static uint16_t main_pins = 0xffff;
 static otc_fb_t fb, shown;
+static bool lights_valid; /* false: the LED driver may have lost what show_lights last sent */
+/* Top expander reads failed in a row; at TOP_LOST_READS the board counts as gone. */
+#define TOP_LOST_READS 25
+static int top_failures;
 
 /* Setup mode: the screen it shows instead of the show's UI, and where its status line comes from. */
 static const otc_ui_setup_t *setup_screen;
@@ -165,18 +169,17 @@ static int8_t dial_clicks(int d)
     return (int8_t)(clicks > 100 ? 100 : clicks < -100 ? -100 : clicks);
 }
 
-static void hardware_init(void)
+/* The top board's expander, lights and screen. False if its expander does not answer; the show
+ * loop then tries again every second, so a loose cable at switch-on (or one that comes loose and
+ * is pushed back) does not leave the pack dark until restarted. */
+static bool top_init(bool quiet)
 {
-    /* The gauge is on the main board: the battery level and the battery guard need it whether or
-     * not the top board answers. */
-    gauge_ok = otc_max17048_init(&gauge, bus) == OTC_OK;
-    if (!gauge_ok) {
-        ESP_LOGW(TAG, "fuel gauge (0x36) not answering: battery level unknown");
-    }
     top_ok = otc_tca9555_init(&exp_top, bus, BP_I2C_EXP_TOP) == OTC_OK;
     if (!top_ok) {
-        ESP_LOGE(TAG, "top IO expander (0x20) not answering: no talk keys, screen or lights");
-        return;
+        if (!quiet) {
+            ESP_LOGE(TAG, "top IO expander (0x20) not answering: no talk keys, screen or lights (trying again)");
+        }
+        return false;
     }
     /* Lights on, and a reset pulse for the screen. */
     otc_tca9555_set_output(&exp_top, BP_TOP_LED_EN, 1);
@@ -193,6 +196,20 @@ static void hardware_init(void)
     if (!oled_ok) {
         ESP_LOGE(TAG, "screen (0x3D) not answering");
     }
+    lights_valid = false;
+    memset(&shown, 0xff, sizeof shown); /* a fresh screen: draw it all */
+    return true;
+}
+
+static void hardware_init(void)
+{
+    /* The gauge is on the main board: the battery level and the battery guard need it whether or
+     * not the top board answers. */
+    gauge_ok = otc_max17048_init(&gauge, bus) == OTC_OK;
+    if (!gauge_ok) {
+        ESP_LOGW(TAG, "fuel gauge (0x36) not answering: battery level unknown");
+    }
+    top_init(false);
 }
 
 /* The `press` console command (a test aid): buttons held, or dial clicks owed, as if by hand. */
@@ -220,6 +237,14 @@ static void read_inputs(otc_ui_input_t *in, otc_ui_status_t *st)
     uint16_t raw;
     if (top_ok && otc_tca9555_read(&exp_top, &raw) == OTC_OK) {
         debounce(raw, &top_prev, &top_stable);
+        top_failures = 0;
+    } else if (top_ok && ++top_failures >= TOP_LOST_READS) {
+        /* Half a second without an answer: gone. The keys read released and the show loop looks
+         * for the board again. */
+        ESP_LOGE(TAG, "top board stopped answering: keys, screen and lights off until it is back");
+        top_ok = leds_ok = oled_ok = false;
+        top_failures = 0;
+        top_prev = top_stable = 0xffff;
     }
     if (otc_tca9555_read(exp_main, &raw) == OTC_OK) {
         debounce(raw, &main_prev, &main_stable);
@@ -299,6 +324,10 @@ static void show_lights(const otc_ui_out_t *out)
     static bool valid[OTC_UI_LEDS];
     if (!leds_ok) {
         return;
+    }
+    if (!lights_valid) {
+        memset(valid, 0, sizeof valid);
+        lights_valid = true;
     }
     for (int i = 0; i < OTC_UI_LEDS; i++) {
         const otc_ui_rgb_t c = out->led[i];
@@ -513,6 +542,14 @@ static void pair_loop(void)
              (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
 }
 
+/* Counts the UI loop's ticks, for the watchdog; stays 0 if the UI never started. */
+static volatile uint32_t heartbeat;
+
+uint32_t ui_heartbeat(void)
+{
+    return heartbeat;
+}
+
 static void ui_task(void *arg)
 {
     (void)arg;
@@ -538,7 +575,7 @@ static void ui_task(void *arg)
     bool sent_reply = false, keys_dirty = true, levels_dirty = true, motor = false;
     int8_t sent_pct = -2;
     bool sent_charging = false;
-    uint32_t last_battery = 0, last_gauge = 0, last_screen = 0, last_change = 0;
+    uint32_t last_battery = 0, last_gauge = 0, last_screen = 0, last_change = 0, last_retry = now;
     uint32_t unsaved = 0; /* stored settings (bit n = pack_setting_t n) changed by the UI, not yet saved */
     int32_t contrast_for = -1;
     uint32_t base_levels_seen = 0;
@@ -547,7 +584,21 @@ static void ui_task(void *arg)
 
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(OTC_UI_TICK_MS));
+        heartbeat++;
         now = (uint32_t)(esp_log_timestamp());
+
+        /* Parts that did not answer: look again (a quiet I2C probe each). */
+        if ((!top_ok || !gauge_ok) && now - last_retry >= 1000) {
+            last_retry = now;
+            if (!top_ok && top_init(true)) {
+                ESP_LOGI(TAG, "top board answering again");
+                contrast_for = -1;
+            }
+            if (!gauge_ok && (gauge_ok = otc_max17048_init(&gauge, bus) == OTC_OK)) {
+                ESP_LOGI(TAG, "fuel gauge answering again");
+                last_gauge = now - GAUGE_EVERY_MS; /* read it now */
+            }
+        }
 
         /* Settings changed on the console show up here too. */
         for (int i = 0; i < OTC_UI_SET_COUNT; i++) {

@@ -424,6 +424,7 @@ void app_main(void)
     for (;;) {
         uint32_t now = (uint32_t)(esp_log_timestamp());
         button_poll(now);
+        device_watch_poll(now);
         radio_status_t rs;
         radio_get_status(&rs);
         if (rs.state != last_state && rs.radio_ok) {
