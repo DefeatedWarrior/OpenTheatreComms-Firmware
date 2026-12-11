@@ -2,8 +2,8 @@
  * The hidden game, "Cable Run": steer a cable round the stage, collecting rolls of gaffer tape.
  * Each roll makes the cable longer and a little faster; running into the edge of the stage or the
  * cable itself tangles it. A grid game, one step at a time, so the screen's 10 frames a second is
- * plenty. Either dial steers (clockwise turns right, anticlockwise left), Back starts, Menu leaves.
- * Opened by holding Fn and Back together on the Info page (ui.c). It runs in the UI tick with its
+ * plenty. Either dial steers (clockwise turns right, anticlockwise left), Enter starts, Menu leaves.
+ * Opened by holding Fn and Enter together on the Info page (ui.c). It runs in the UI tick with its
  * state in otc_ui_game_t and no memory of its own; the talk keys, Reply and the volume keep
  * working throughout, and a call ends it.
  */
@@ -22,7 +22,7 @@
 #define STEP_START_MS 220     /* time per step at the start ... */
 #define STEP_LESS_MS 6        /* ... less this for every roll collected ... */
 #define STEP_MIN_MS 90        /* ... down to this */
-#define AGAIN_MS 600          /* after a tangle, this long before Back starts again */
+#define AGAIN_MS 600          /* after a tangle, this long before Enter starts again */
 
 static uint32_t rand_next(otc_ui_game_t *g)
 {
@@ -226,9 +226,9 @@ void otc_ui_game_draw(const otc_ui_t *ui, otc_fb_t *fb)
     if (g->state == OTC_UI_GAME_READY) {
         centered(fb, 16, "CABLE RUN", 2);
         centered(fb, 38, "Dials steer", 1);
-        centered(fb, 49, "Back: go", 1);
+        centered(fb, 49, "Enter: go", 1);
     } else if (g->state == OTC_UI_GAME_OVER) {
         centered(fb, 18, "TANGLED!", 2);
-        centered(fb, 42, "Back: again", 1);
+        centered(fb, 42, "Enter: again", 1);
     }
 }

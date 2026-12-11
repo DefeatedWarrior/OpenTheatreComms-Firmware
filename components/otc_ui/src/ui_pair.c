@@ -7,14 +7,14 @@ static void enter(otc_ui_pair_t *p, otc_ui_pair_state_t s, uint32_t now_ms)
 {
     p->state = s;
     p->since_ms = now_ms;
-    p->fn_armed = false;
+    p->accept_armed = false;
 }
 
 void otc_ui_pair_start(otc_ui_pair_t *p, uint32_t now_ms)
 {
     memset(p, 0, sizeof *p);
     /* Buttons count as held: the Fn press that chose "Pair to base" must not confirm anything. */
-    p->back_was = p->func_was = true;
+    p->cancel_was = p->accept_was = true;
     p->now_ms = now_ms;
     enter(p, OTC_UI_PAIR_SEARCHING, now_ms);
 }
@@ -41,16 +41,16 @@ void otc_ui_pair_fail(otc_ui_pair_t *p, const char *why, uint32_t now_ms)
     enter(p, OTC_UI_PAIR_FAILED, now_ms);
 }
 
-otc_ui_pair_do_t otc_ui_pair_tick(otc_ui_pair_t *p, bool back, bool func, uint32_t now_ms)
+otc_ui_pair_do_t otc_ui_pair_tick(otc_ui_pair_t *p, bool cancel, bool accept, uint32_t now_ms)
 {
-    bool back_pressed = back && !p->back_was, func_pressed = func && !p->func_was;
-    p->back_was = back;
-    p->func_was = func;
+    bool cancel_pressed = cancel && !p->cancel_was, accept_pressed = accept && !p->accept_was;
+    p->cancel_was = cancel;
+    p->accept_was = accept;
     p->now_ms = now_ms;
     uint32_t in_state = now_ms - p->since_ms;
     switch (p->state) {
     case OTC_UI_PAIR_SEARCHING:
-        if (back_pressed) {
+        if (cancel_pressed) {
             otc_ui_pair_fail(p, "Cancelled", now_ms);
             return OTC_UI_PAIR_CANCEL;
         }
@@ -60,20 +60,20 @@ otc_ui_pair_do_t otc_ui_pair_tick(otc_ui_pair_t *p, bool back, bool func, uint32
         }
         return OTC_UI_PAIR_NOTHING;
     case OTC_UI_PAIR_CONFIRM:
-        if (back_pressed) {
+        if (cancel_pressed) {
             otc_ui_pair_fail(p, "Not paired", now_ms);
             return OTC_UI_PAIR_CANCEL;
         }
-        if (func_pressed) {
-            p->fn_armed = true;
-            p->fn_down_ms = now_ms;
-        } else if (!func) {
-            p->fn_armed = false;
-        } else if (p->fn_armed && now_ms - p->fn_down_ms >= OTC_UI_PAIR_HOLD_MS) {
-            p->fn_armed = false;
+        if (accept_pressed) {
+            p->accept_armed = true;
+            p->accept_down_ms = now_ms;
+        } else if (!accept) {
+            p->accept_armed = false;
+        } else if (p->accept_armed && now_ms - p->accept_down_ms >= OTC_UI_PAIR_HOLD_MS) {
+            p->accept_armed = false;
             return OTC_UI_PAIR_ACCEPT; /* the UI task stores it, then calls done or fail */
         }
-        if (!p->fn_armed && in_state >= OTC_UI_PAIR_CONFIRM_MS) {
+        if (!p->accept_armed && in_state >= OTC_UI_PAIR_CONFIRM_MS) {
             otc_ui_pair_fail(p, "Timed out", now_ms);
             return OTC_UI_PAIR_CANCEL;
         }
@@ -81,7 +81,7 @@ otc_ui_pair_do_t otc_ui_pair_tick(otc_ui_pair_t *p, bool back, bool func, uint32
     case OTC_UI_PAIR_DONE:
     case OTC_UI_PAIR_FAILED:
     default:
-        return back_pressed || in_state >= OTC_UI_PAIR_DONE_MS ? OTC_UI_PAIR_EXIT : OTC_UI_PAIR_NOTHING;
+        return cancel_pressed || in_state >= OTC_UI_PAIR_DONE_MS ? OTC_UI_PAIR_EXIT : OTC_UI_PAIR_NOTHING;
     }
 }
 
@@ -131,16 +131,16 @@ void otc_ui_draw_pair(const otc_ui_pair_t *p, otc_fb_t *fb)
         centered(fb, 12, buf, 1);
         snprintf(buf, sizeof buf, "%04u", (unsigned)p->code);
         centered(fb, 22, buf, 3);
-        if (p->fn_armed) {
+        if (p->accept_armed) {
             /* How far through the hold, as a bar across the bottom. */
-            uint32_t held = p->now_ms - p->fn_down_ms;
+            uint32_t held = p->now_ms - p->accept_down_ms;
             int w = (int)((held > OTC_UI_PAIR_HOLD_MS ? OTC_UI_PAIR_HOLD_MS : held) * (OTC_FB_WIDTH - 4) /
                           OTC_UI_PAIR_HOLD_MS);
             otc_fb_rect(fb, 1, 54, OTC_FB_WIDTH - 2, 9, true);
             otc_fb_fill(fb, 2, 55, w, 7, true);
         } else {
             otc_fb_text(fb, 2, 47, "Same on base?", 1, true);
-            otc_fb_text(fb, 2, 56, "Hold Back:yes Menu:no", 1, true);
+            otc_fb_text(fb, 2, 56, "Hold Enter / Menu:no", 1, true);
         }
         break;
     }

@@ -8,7 +8,7 @@
 /* Start it. The main expander is shared with main.c's power button. */
 void ui_start(otc_i2c_t *bus, otc_tca9555_t *main_expander);
 
-/* Setup mode instead: show `screen` (refreshed, with `line` filled in each time) until Back is
+/* Setup mode instead: show `screen` (refreshed, with `line` filled in each time) until Menu is
  * held 2 s, which restarts into the show. No talk keys, dials or menu. */
 #include "otc/ui_setup.h"
 void ui_start_setup(otc_i2c_t *bus, otc_tca9555_t *main_expander, const otc_ui_setup_t *screen,

@@ -42,7 +42,7 @@
 #define BP_I2C_OLED 0x3D
 
 /* Main board expander (0x21) pins, numbered 0..15 (P00..P07, P10..P17) */
-#define BP_MAIN_BTN_BACK 0   /* low = pressed */
+#define BP_MAIN_BTN_ENTER 0  /* low = pressed (the Enter button; called Back before 2026-12-12) */
 #define BP_MAIN_BTN_FUNC 1   /* low = pressed */
 #define BP_MAIN_BTN_MENU 2   /* low = pressed */
 #define BP_MAIN_BTN_POWER 3  /* low = pressed */

@@ -144,7 +144,7 @@ static void close_menu(otc_ui_t *ui)
 }
 
 /* What each button does. They keep the names printed on the case. */
-#define OK(i) ((i)->back)    /* Back: pick, hold to confirm; at home, forget the last caller */
+#define OK(i) ((i)->enter)   /* Enter: pick, hold to confirm; at home, forget the last caller */
 #define ESC(i) ((i)->menu)   /* Menu: open the menu, then back a step (closing it at the top) */
 #define SHIFT(i) ((i)->func) /* Fn: with a dial, the volume; with Menu, the lock; alone, Reply */
 
@@ -236,7 +236,7 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
             ui->screen = OTC_UI_MENU;
             ui->menu_pos = 0;
             ui->menu_top = 0;
-        } else if (ok) { /* Back at home: forget the last caller */
+        } else if (ok) { /* Enter at home: forget the last caller */
             ui->last_caller = 0;
         }
         break;
@@ -279,7 +279,7 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
             break;
         }
         if (which == OTC_UI_PAGE_INFO) {
-            /* Fn and Back held together for a while: the hidden game. */
+            /* Fn and Enter held together for a while: the hidden game. */
             bool both = SHIFT(in) && OK(in);
             if (both && !(SHIFT(was) && OK(was))) {
                 ui->game_armed = true;
@@ -378,7 +378,7 @@ static void lights(const otc_ui_t *ui, otc_ui_out_t *out)
 
 static bool anything_pressed(const otc_ui_input_t *in)
 {
-    bool any = in->dial[0] || in->dial[1] || in->back || in->func || in->menu;
+    bool any = in->dial[0] || in->dial[1] || in->enter || in->func || in->menu;
     for (int k = 0; k < OTC_UI_KEYS; k++) {
         any = any || in->key[k];
     }

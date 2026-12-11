@@ -3,7 +3,7 @@
  * show. No audio or radio; a Wi-Fi hotspot with a fresh random password shown on the screen,
  * a DNS server that sends every name to the pack so phones open the set-up page by themselves
  * (a captive portal), and that page: name and settings, pairing, firmware update, status.
- * Leaving (the page's Done, or Back held 2 s) restarts into the show.
+ * Leaving (the page's Done, or Menu held 2 s) restarts into the show.
  *
  * Unlike the show, this mode uses the heap freely (Wi-Fi, lwIP and the web server do): nothing
  * here has a deadline.

@@ -191,7 +191,7 @@ static void print_pins(const char *label, uint16_t pins, const char *const names
 static void test_expanders(void)
 {
     static const char *const main_names[16] = {
-        "Back button", "Function button", "Menu button", "power button",
+        "Enter button", "Function button", "Menu button", "power button",
         "charging (0 = yes)", "charge done (0 = yes)", "USB present (1 = yes)", "accelerometer INT1",
         "gauge alert (0 = alert)", "radio DIO5", "radio TX/RX_EN (unused)", "accelerometer INT2",
     };
@@ -234,7 +234,7 @@ static void test_keys(void)
     } keys[] = {
         {&exp_top, BP_TOP_KEY1, "talk key 1"},      {&exp_top, BP_TOP_KEY2, "talk key 2"},
         {&exp_top, BP_TOP_KEY3, "talk key 3"},      {&exp_top, BP_TOP_KEY4, "talk key 4"},
-        {&exp_main, BP_MAIN_BTN_BACK, "Back"},      {&exp_main, BP_MAIN_BTN_FUNC, "Function"},
+        {&exp_main, BP_MAIN_BTN_ENTER, "Enter"},    {&exp_main, BP_MAIN_BTN_FUNC, "Function"},
         {&exp_main, BP_MAIN_BTN_MENU, "Menu"},      {&exp_main, BP_MAIN_BTN_POWER, "power (side)"},
     };
     enum { N = sizeof keys / sizeof keys[0] };
@@ -538,7 +538,7 @@ static const bu_test_t TESTS[] = {
     {"accel", "Accelerometer: ID and gravity", test_accel, false, false},
     {"codec", "Codec: ID, start-up, register read-back, I2S clocks", test_codec, false, false},
     {"radio", "Radio: start-up, ID, patch, errors, supply, interrupt line, SPI speeds", bu_test_radio, false, false},
-    {"keys", "Talk keys, Back, Function, Menu, power: press each", test_keys, true, false},
+    {"keys", "Talk keys, Enter, Function, Menu, power: press each", test_keys, true, false},
     {"dials", "Both dials, both directions", test_dials, true, false},
     {"leds", "Six RGB lights: red, green, blue each", test_leds, true, false},
     {"oled", "OLED test picture", test_oled, true, false},

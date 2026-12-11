@@ -337,7 +337,7 @@ static void info(const otc_ui_t *ui, otc_fb_t *fb)
     otc_fb_text(fb, 2, 47, buf, 1, true);
 }
 
-/* Setup mode or factory reset: what it does, and a bar that fills while Fn is held. */
+/* Setup mode or factory reset: what it does, and a bar that fills while Enter is held. */
 static void confirm(const otc_ui_t *ui, otc_fb_t *fb, int page)
 {
     if (page == OTC_UI_PAGE_SETUP) {
@@ -354,7 +354,7 @@ static void confirm(const otc_ui_t *ui, otc_fb_t *fb, int page)
         held = OTC_UI_CONFIRM_MS;
     }
     hbar(fb, 8, 42, W - 16, 6, (int32_t)held, 0, OTC_UI_CONFIRM_MS);
-    text_centered(fb, W / 2, 56, "Hold Back: go, Menu", 1, true);
+    text_centered(fb, W / 2, 56, "Hold Enter: go, Menu", 1, true);
 }
 
 static void edit(const otc_ui_t *ui, otc_fb_t *fb)
@@ -377,7 +377,7 @@ static void edit(const otc_ui_t *ui, otc_fb_t *fb)
         hbar(fb, 8, 37, W - 16, 10, ui->set.value[item->setting], ui->set.min[item->setting],
              ui->set.max[item->setting]);
     }
-    text_centered(fb, W / 2, 56, "Turn to set, Back: ok", 1, true);
+    text_centered(fb, W / 2, 56, "Turn, then Enter", 1, true);
 }
 
 static void welcome(const otc_ui_t *ui, otc_fb_t *fb)
@@ -393,7 +393,7 @@ static void welcome(const otc_ui_t *ui, otc_fb_t *fb)
         }
         otc_fb_text(fb, 4, y, choice[i], 1, !sel);
     }
-    text_centered(fb, W / 2, 56, "Turn, then Back", 1, true);
+    text_centered(fb, W / 2, 56, "Turn, then Enter", 1, true);
 }
 
 static void splash(const otc_ui_t *ui, otc_fb_t *fb)

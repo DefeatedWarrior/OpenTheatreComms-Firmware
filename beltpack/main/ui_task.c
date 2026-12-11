@@ -213,7 +213,7 @@ static void hardware_init(void)
 }
 
 /* The `press` console command (a test aid): buttons held, or dial clicks owed, as if by hand. */
-enum { PRESS_BACK, PRESS_FUNC, PRESS_MENU, PRESS_KEY1 }; /* .. PRESS_KEY1 + 3 */
+enum { PRESS_ENTER, PRESS_FUNC, PRESS_MENU, PRESS_KEY1 }; /* .. PRESS_KEY1 + 3 */
 static volatile uint32_t press_until[PRESS_KEY1 + 4];
 static volatile int8_t press_turn[2];
 
@@ -253,13 +253,13 @@ static void read_inputs(otc_ui_input_t *in, otc_ui_status_t *st)
     for (int k = 0; k < 4; k++) {
         in->key[k] = top_ok && !((top_stable >> key_pins[k]) & 1u);
     }
-    in->back = !((main_stable >> BP_MAIN_BTN_BACK) & 1u);
+    in->enter = !((main_stable >> BP_MAIN_BTN_ENTER) & 1u);
     in->func = !((main_stable >> BP_MAIN_BTN_FUNC) & 1u);
     in->menu = !((main_stable >> BP_MAIN_BTN_MENU) & 1u);
     in->dial[0] = dial_clicks(0);
     in->dial[1] = dial_clicks(1);
     uint32_t now = (uint32_t)esp_log_timestamp();
-    in->back |= pressed(PRESS_BACK, now);
+    in->enter |= pressed(PRESS_ENTER, now);
     in->func |= pressed(PRESS_FUNC, now);
     in->menu |= pressed(PRESS_MENU, now);
     for (int k = 0; k < 4; k++) {
@@ -389,7 +389,7 @@ int ui_battery_pct(void)
     return pct > 100 ? 100 : pct;
 }
 
-/* Setup mode: the hotspot screen, lights off, Back held to leave. */
+/* Setup mode: the hotspot screen, lights off, Menu held to leave. */
 static void setup_task_loop(void)
 {
     static otc_fb_t sfb, sshown;
@@ -410,7 +410,7 @@ static void setup_task_loop(void)
         otc_ui_input_t in = {0};
         otc_ui_status_t st = {0};
         read_inputs(&in, &st);
-        if (in.menu && !back_was) { /* Menu is the back button */
+        if (in.menu && !back_was) { /* Menu goes back */
             back_since = now;
         }
         back_was = in.menu;
@@ -499,7 +499,7 @@ static void pair_loop(void)
                 }
             }
         }
-        switch (otc_ui_pair_tick(&p, in.menu, in.back, now) /* Menu cancels, Back held accepts */) {
+        switch (otc_ui_pair_tick(&p, in.menu, in.enter, now) /* Menu cancels, Enter held accepts */) {
         case OTC_UI_PAIR_ACCEPT:
             if (device_set_net(net_id, net_key)) {
                 ESP_LOGI(TAG, "pairing: paired to network %u (\"%s\")", net_id, p.base);
@@ -792,7 +792,7 @@ static int cmd_battery(int argc, char **argv)
 
 static int cmd_press(int argc, char **argv)
 {
-    static const char *names[] = {"back", "fn", "menu", "key1", "key2", "key3", "key4"};
+    static const char *names[] = {"enter", "fn", "menu", "key1", "key2", "key3", "key4"};
     if (argc >= 3 && (strcmp(argv[1], "left") == 0 || strcmp(argv[1], "right") == 0)) {
         int clicks = atoi(argv[2]);
         press_turn[argv[1][0] == 'r'] = (int8_t)(clicks > 50 ? 50 : clicks < -50 ? -50 : clicks);
@@ -805,7 +805,7 @@ static int cmd_press(int argc, char **argv)
             return 0;
         }
     }
-    printf("press <back|fn|menu|key1..key4> [ms, default 100] | press <left|right> <clicks, + clockwise>\n");
+    printf("press <enter|fn|menu|key1..key4> [ms, default 100] | press <left|right> <clicks, + clockwise>\n");
     return 1;
 }
 

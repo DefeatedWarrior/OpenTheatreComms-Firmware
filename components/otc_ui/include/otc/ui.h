@@ -5,12 +5,11 @@
  *
  *   Talk keys    latching, momentary or auto (keys.h); a double-tap calls.
  *   Dials        each sets the listen level of the last-used of its two keys (left: keys 1-2,
- *                right: keys 3-4). Turned while Menu is held: the master earpiece volume.
- *   Function     held: talk back to the last caller (Reply).
- *   Menu         tapped: open or close the menu. In the menu a dial moves, Function picks
- *                or confirms, Back goes back a step.
- *   Back         leave the menu; outside it, clear the caller.
- *   Back + Menu  held together for a second: lock or unlock the dials, Menu and Back.
+ *                right: keys 3-4). Turned while Fn is held: the master earpiece volume.
+ *   Menu         opens the menu; in the menu, back a step (closing it from the top list).
+ *   Enter        in the menu, picks; held on a confirm page, goes ahead. At home: clear the caller.
+ *   Fn           a second-function (Shift) key: with a dial the volume, with Menu (held a second)
+ *                the lock, with Enter on Info the hidden game. Held alone: Reply.
  *
  * The talk keys (and Reply) always work, menu open or locked: nothing here blocks talking.
  * Left alone for the "dim after" time, the screen and the ready lights dim; anything wakes
@@ -38,8 +37,8 @@ extern "C" {
 #define OTC_UI_TICK_MS 20
 
 /* Timings, ms. */
-/* The buttons keep the names printed on the case; what they do (otc_ui_input_t):
- * Menu opens the menu and, inside it, goes back a step; Back picks (held: confirms); Fn = Shift. */
+/* The three buttons (otc_ui_input_t): Menu opens the menu and, inside it, goes back a step;
+ * Enter picks (held: confirms); Fn is a second-function (Shift) key. */
 #define OTC_UI_REPLY_MS 300          /* Fn held alone this long starts Reply, so a Shift combo never does */
 #define OTC_UI_OVERLAY_MS 1500       /* a level or volume change stays on screen this long */
 #define OTC_UI_MENU_IDLE_MS 20000    /* the menu closes after this long untouched */
@@ -57,8 +56,8 @@ extern "C" {
 #define OTC_UI_DIM_STEP_MS 10000     /* the dim setting counts in these */
 #define OTC_UI_TALK_OFF_BUZZ_MS 300
 #define OTC_UI_POPUP_MS 1500         /* "TALK CH 3" in big letters when talk, a call or Reply starts */
-#define OTC_UI_CONFIRM_MS 2000       /* Back (OK) held this long on a confirm page (setup, factory reset) */
-#define OTC_UI_GAME_HOLD_MS 2000     /* Fn and Back held together this long on Info: the hidden game */
+#define OTC_UI_CONFIRM_MS 2000       /* Enter held this long on a confirm page (setup, factory reset) */
+#define OTC_UI_GAME_HOLD_MS 2000     /* Fn and Enter held together this long on Info: the hidden game */
 
 /* Lights, in this order (the UI task maps them to the LED driver's outputs). */
 enum { OTC_UI_LED_KEY1, OTC_UI_LED_KEY2, OTC_UI_LED_KEY3, OTC_UI_LED_KEY4, OTC_UI_LED_LINK, OTC_UI_LED_BATTERY,
@@ -115,7 +114,7 @@ typedef struct {
 /* Raw inputs for one tick. Keys and buttons already debounced. */
 typedef struct {
     bool key[OTC_UI_KEYS];
-    bool back, func, menu; /* by their printed names: Menu opens the menu and goes back, Back picks, Fn = Shift */
+    bool enter, func, menu; /* Enter picks, Menu opens the menu and goes back, Fn = Shift */
     int8_t dial[2]; /* clicks since the last tick, positive = clockwise */
 } otc_ui_input_t;
 
@@ -208,9 +207,9 @@ typedef struct {
     bool dim;
     uint32_t splash_until;
     char version[OTC_UI_VERSION_MAX + 1];
-    bool ok_armed;          /* Back (OK) pressed on a confirm page, held since ok_down_ms */
+    bool ok_armed;          /* Enter pressed on a confirm page, held since ok_down_ms */
     uint32_t ok_down_ms;
-    bool game_armed;        /* Fn and Back held together on Info since game_down_ms */
+    bool game_armed;        /* Fn and Enter held together on Info since game_down_ms */
     uint32_t game_down_ms;
     otc_ui_game_t game;
     uint8_t welcome_pos;    /* the choice under the cursor on the first-run screen */
@@ -247,7 +246,7 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
                  otc_ui_out_t *out);
 
 /* The first-run screen (a new or factory-reset pack that is not paired): Pair to base, Web
- * setup or Skip, picked with a dial and Back. Its choice comes out as the PAIR, SETUP or
+ * setup or Skip, picked with a dial and Enter. Its choice comes out as the PAIR, SETUP or
  * WELCOME_SKIP action, and it does not close by itself. */
 void otc_ui_welcome(otc_ui_t *ui);
 
