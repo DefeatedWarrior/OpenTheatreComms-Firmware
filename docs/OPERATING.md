@@ -11,16 +11,19 @@ How to use the system during a show. Grows as each part is built; today it cover
 | Talk keys 1 to 4 | Talk on that key's channel. Tap: stays on (tap again to stop). Hold: talks while held. Double-tap: calls the people on that channel. They work at any time, menu open or not |
 | Left dial | Listen level (0 to 15) of key 1 or key 2, whichever was pressed last (key 1 at power-on; a key that does not listen is passed by) |
 | Right dial | The same for keys 3 and 4 (key 3 at power-on) |
-| Menu, held while turning either dial | Earpiece volume |
-| Menu, quick tap | Open or close the menu |
-| Function, held | Talk back to whoever last called you (Reply) |
-| Back | In the menu: back a step. Otherwise: forget the last caller |
-| Back and Menu, held together for a second | Lock or unlock. Locked, the dials, Menu and Back do nothing (a padlock shows); talk keys and Reply still work |
+| Menu | Open the menu. In the menu: back a step (closing it from the top list) |
+| Back | In the menu: pick, like Enter. Held on a confirm page: go ahead. At home: forget the last caller |
+| Function (Fn) | A Shift key, used with another control: |
+| Fn held while turning either dial | Earpiece volume (at home or in the menu) |
+| Fn and Menu, held together for a second | Lock or unlock. Locked, the dials, Menu and Back do nothing (a padlock shows); talk keys and Reply still work |
+| Fn held on its own | Talk back to whoever last called you (Reply). It starts after 0.3 s, so a Shift combination never opens your mic |
 | Side button | Press: on. Then tap: flashlight. Hold 1.5 s until it buzzes, then let go: off. The press that switches it on does neither, however long it is held |
 | Menu, held while switching on | Start in setup mode (below): keep holding Menu until it buzzes, about a second |
 
 A corner triangle on a key's tile shows which key each dial sets. Turning a dial shows the level on the bottom line
-and outlines that key's tile; holding Menu and turning shows the volume across the screen.
+and outlines that key's tile; holding Fn and turning shows the volume across the screen.
+
+The buttons keep the names printed on the case; only what they do changed (2026-12-12).
 
 Each key's channel, and whether it talks and listens there, comes from the base (set on the server's page); until a
 pack is given its keys, key 1 is channel 1 and so on, talking and listening. A key that only listens shows its level
@@ -30,7 +33,7 @@ it was given, so they show from the next switch-on.
 
 ### Menu
 
-Turn either dial to move, **Function** to pick and again to finish, **Back** to go back. It closes by itself
+Turn either dial to move, **Back** to pick and again to finish, **Menu** to go back a step. It closes by itself
 after 20 seconds untouched. Changes take effect at once and are kept through power-off.
 
 | Entry | Sets |
@@ -42,22 +45,44 @@ after 20 seconds untouched. Changes take effect at once and are kept through pow
 | Brightness | Screen and key lights, 1 to 8 |
 | Dim after | Dim the screen and the "ready" lights after 10 to 120 s untouched, or Never. Any key, button, dial or call wakes it |
 | Key 1 mode .. Key 4 mode | Latch (tap on, tap off), Hold (talk while held), Auto (tap latches, hold is momentary) or Off |
-| Info | Name, pack and cell number, signal, battery and hours left, headset in use, firmware version |
+| Info | Name, pack and cell number, signal, battery and hours left, headset in use, firmware version (and a secret: below) |
 | Pair to base | Join a base's network over the air (below) |
-| Setup mode | Restart into setup mode (below). Hold **Function** for 2 s to go ahead, **Back** to cancel |
-| Factory reset | Erase every setting, the name, the keys the base gave and the network pairing, then restart. Hold **Function** for 2 s |
+| Setup mode | Restart into setup mode (below). Hold **Back** for 2 s to go ahead, **Menu** to cancel |
+| Factory reset | Erase every setting, the name, the keys the base gave and the network pairing, then restart. Hold **Back** for 2 s. The pack then starts with the first-run screen (below) |
+
+### First run
+
+A new pack, or one just factory reset, that is not paired starts with **New pack: set up**: turn a dial to choose,
+**Back** to pick.
+
+- **Pair to base:** straight into pairing (below).
+- **Web setup:** restarts into setup mode, to set the pack up from a phone.
+- **Skip for now:** the show's screens, on the development network. Pairing stays in the menu.
+
+It stays until a choice is made and is not shown again afterwards (until the next factory reset). The talk keys work
+while it shows.
+
+### Stage Run
+
+On the Info page, hold **Fn** and **Back** together for 2 s. A stagehand runs across the stage: **Back** jumps over the
+road cases (hold it for a higher jump), **Menu** leaves. The best score is kept until the pack is switched off. It
+never gets in the way of comms: the talk keys and Reply keep working throughout, audio and radio run as normal, and
+an incoming call closes the game so the call shows.
+
+![Stage Run](stage_run.png)
 
 ### Pairing a pack
 
 A pack belongs to one base's network. To add a new pack, or move one to another base:
 
 1. Put the base into pairing mode (on a test base, the console: `radio pair`).
-2. On the pack: **Menu** > **Pair to base**, **Function**. The link light flashes blue and the screen says
+2. On the pack: **Menu** > **Pair to base**, **Back**. (Or from setup mode's page: **Pair over the air**, or from
+   the first-run screen.) The link light flashes blue and the screen says
    "Searching", then the base's name.
-3. Both the pack and the base show the same **4-digit code**. If they match, hold **Function** on the pack for 2 s
-   (a bar fills). The pack says "Paired" and joins the base. If they differ, press **Back**: someone else may be
+3. Both the pack and the base show the same **4-digit code**. If they match, hold **Back** on the pack for 2 s
+   (a bar fills). The pack says "Paired" and joins the base. If they differ, press **Menu**: someone else may be
    pairing at the same moment; try again.
-4. **Back** at any point cancels and the pack goes back to the network it had. It gives up by itself after 2
+4. **Menu** at any point cancels and the pack goes back to the network it had. It gives up by itself after 2
    minutes without finding a base, or 1 minute with the code unanswered.
 
 The pack is off its network while pairing, so its talk keys do nothing until it has finished. Pairing can also be
@@ -68,18 +93,19 @@ typed in setup mode or on the console (below), for a base that has no pairing mo
 For things easier done from a phone: the pack's name, every setting, pairing it to a network, a firmware update, and
 its status. No audio or radio while in it.
 
-1. Menu > **Setup mode**, hold **Function** 2 s; or hold **Menu** while switching the pack on, until it buzzes. The
+1. Menu > **Setup mode**, hold **Back** 2 s; or hold **Menu** while switching the pack on, until it buzzes; or
+   **Web setup** on the first-run screen. The
    pack shows a QR code, a Wi-Fi name (OTC-xxxxxx) and a password. The password is new every time.
 2. Scan the QR code with the phone's camera, or join that Wi-Fi network and type the password. The set-up page
    opens by itself; if not, go to **http://10.0.0.1**.
 3. **Name:** shown on the pack until the base gives it one. **Settings:** every stored setting, with its range.
-4. **Network pairing**, by hand: the network ID and 32-digit key from the base. "Make a new network" makes a fresh
+4. **Network pairing:** **Pair over the air** restarts the pack into the show with its pairing screens open (put
+   the base in pairing mode first, then check the code as above). Or by hand: the network ID and 32-digit key from the base. "Make a new network" makes a fresh
    key and shows it once, for pairing other packs to this one when it is a test base. Used from the next restart.
-   **Pair to base** in the pack's menu is easier.
 5. **Firmware update:** choose the release's `opentheatrecomms-beltpack-<version>-ota.bin` (or `beltpack.bin` from
    your own build) and Install. The pack checks it is a beltpack image, restarts into it, and keeps it once it has
    run 10 s; a firmware that cannot start is replaced by the old one at the next start.
-6. **Done** restarts into the show. So does holding **Back** for 2 s on the pack, any reset, or 15 minutes with no
+6. **Done** restarts into the show. So does holding **Menu** for 2 s on the pack, any reset, or 15 minutes with no
    phone connected.
 
 The console has the same: `pair`, `name`, `setup`, `factory_reset yes`. For tests, `press <button> [ms]` and
@@ -96,7 +122,7 @@ The console has the same: `pair`, `name`, `setup`, `factory_reset yes`. For test
   each dial sets; the tile being turned gets a thick outline.
 - **Banner:** when you start talking, calling or replying, it says so in big letters for 1.5 s ("TALK CH 3",
   "CALL CH 2", "REPLY P7"); while someone is calling you it stays up ("P7 CALLS").
-- **Bottom line:** a call ("Call: Pack 7", shown for 10 s after it ends), "Reply: Pack 7" while Function is held,
+- **Bottom line:** a call ("Call: Pack 7", shown for 10 s after it ends), "Reply: Pack 7" while Fn is held for Reply,
   or the level being set; "Weak signal" when the link is poor; otherwise who is talking ("P7 on CH 2").
 - **Notices:** "Locked", "Talk off by base" (the base switched your talk keys off, with one buzz) and the like show on
   the bottom line for 2 s.

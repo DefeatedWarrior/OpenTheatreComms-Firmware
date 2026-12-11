@@ -491,6 +491,15 @@ addresses, and the netlist confirms them.
   show as brownouts there if a USB dip is the cause. A top board or gauge that did not answer at switch-on is
   looked for again every second. Built, not yet run on a pack.
 
+- **2026-12-12. New button jobs, a first-run screen, Stage Run** (Will asked). The buttons keep their printed names
+  and places. Menu opens the menu and goes back a step inside it; Back picks (held, confirms); Fn is a Shift: with a
+  dial the volume, with Menu the lock, alone Reply. Reply waits 0.3 s, so a Shift combination never opens the mic;
+  once started it lasts until Fn is let go. Pairing screens and setup mode follow (Menu cancels, Back held accepts).
+  A pack with no pairing and no first-run answer in NVS (new, or factory reset) starts on a choice of Pair to base,
+  Web setup or Skip. Setup mode's page can restart the pack straight into pairing (an RTC flag, like setup mode's).
+  The hidden game runs in the UI tick with its state in `otc_ui_t`: no memory, no extra task, and the talk keys are
+  handled before it, as on every screen.
+
 ## 4. Waiting on Will
 
 1. Radio channel plan and default power: proceeding with 7 channels (918.0 to 927.0 MHz, 1.5 MHz apart) and +10 dBm

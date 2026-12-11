@@ -159,8 +159,9 @@ ESP32-P4 may manage only a few packs; it needs measuring on a NANO.
 - **Memory:** nothing is allocated once running. Opus states are static (15.3 kB encoder, 18.4 kB decoder), tasks and
   queues are static, and tasks talk through fixed-size queues. Development tools are the exception: `bench` takes
   its stack and codec states (83 kB) from the heap for the run.
-- **Identity:** `beltpack/main/device.c` keeps the network pairing (ID and key), the pack's own name, and the
-  setup-mode restart flag (RTC memory, so asking for setup mode writes no flash). Unpaired packs use the development
+- **Identity:** `beltpack/main/device.c` keeps the network pairing (ID and key), the pack's own name, whether the
+  first-run screen was answered, and the setup-mode and pairing restart flags (RTC memory, so asking for them writes
+  no flash). Unpaired packs use the development
   network. Factory reset erases the whole NVS partition.
 - **Pairing** (`common/src/pair.c`, `docs/PROTOCOL.md` "Pairing"): the link and cell carry the pairing packets
   and hand the X25519 work out through hooks (`on_pair_answer`, `on_pair_request`), so the radio task never waits on
