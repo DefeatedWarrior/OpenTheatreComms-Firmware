@@ -148,21 +148,24 @@ typedef enum { OTC_UI_HOME, OTC_UI_MENU, OTC_UI_EDIT, OTC_UI_GAME, OTC_UI_WELCOM
 
 #define OTC_UI_WELCOME_CHOICES 3 /* Pair to base, Web setup, Skip */
 
-/* The hidden game (ui_game.c): a stagehand runs across the stage, jumping road cases. Positions
- * in 1/16 pixel. */
-#define OTC_UI_GAME_CASES 3
+/* The hidden game (ui_game.c), "Cable Run": steer a cable round the stage with the dials,
+ * collecting rolls of gaffer tape; it grows with each and speeds up. A grid game, so the
+ * screen's 10 frames a second is plenty. */
+#define OTC_UI_GAME_COLS 31
+#define OTC_UI_GAME_ROWS 13
+#define OTC_UI_GAME_CELLS (OTC_UI_GAME_COLS * OTC_UI_GAME_ROWS)
 typedef enum { OTC_UI_GAME_READY, OTC_UI_GAME_RUN, OTC_UI_GAME_OVER } otc_ui_game_state_t;
 typedef struct {
     otc_ui_game_state_t state;
-    int32_t y, vy;      /* height of the feet above the floor (up is positive) and its speed */
-    int32_t speed;      /* how fast the stage scrolls, per tick */
-    uint32_t distance;  /* scrolled so far, for the score and the floor's dashes */
-    int32_t case_x[OTC_UI_GAME_CASES]; /* left edges, or far off stage for an empty slot */
-    uint8_t case_w[OTC_UI_GAME_CASES], case_h[OTC_UI_GAME_CASES];
-    int32_t next_gap;   /* pixels to the next case */
+    uint16_t body[OTC_UI_GAME_CELLS]; /* cells (row * COLS + col), a ring: head at body[head] */
+    uint16_t head, length;
+    uint8_t dir;          /* 0 right, 1 down, 2 left, 3 up */
+    int8_t turns[2];      /* turns waiting for the next step: +1 right, -1 left, 0 none */
+    uint16_t food;        /* the tape roll's cell */
+    uint32_t next_step_ms;
     uint32_t rng;
-    uint32_t score, best; /* best is kept until power-off */
-    uint32_t over_ms;   /* when the run ended */
+    uint32_t score, best; /* rolls collected; best is kept until power-off */
+    uint32_t over_ms;     /* when the run ended */
 } otc_ui_game_t;
 
 typedef struct {

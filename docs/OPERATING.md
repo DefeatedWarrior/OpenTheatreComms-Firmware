@@ -62,14 +62,17 @@ A new pack, or one just factory reset, that is not paired starts with **New pack
 It stays until a choice is made and is not shown again afterwards (until the next factory reset). The talk keys work
 while it shows.
 
-### Stage Run
+### Cable Run
 
-On the Info page, hold **Fn** and **Back** together for 2 s. A stagehand runs across the stage: **Back** jumps over the
-road cases (hold it for a higher jump), **Menu** leaves. The best score is kept until the pack is switched off. It
-never gets in the way of comms: the talk keys and Reply keep working throughout, audio and radio run as normal, and
-an incoming call closes the game so the call shows.
+On the Info page, hold **Fn** and **Back** together for 2 s. Steer a cable round the stage with either dial
+(clockwise turns right, anticlockwise left) and collect the rolls of gaffer tape. Each roll makes the cable longer and
+a little faster; running into the edge or the cable itself tangles it. **Back** starts, **Menu** leaves. The best
+score is kept until the pack is switched off.
 
-![Stage Run](stage_run.png)
+It never gets in the way of comms: the talk keys and Reply keep working, **Fn** and a dial still set the volume, audio
+and radio run as normal, and an incoming call closes the game so the call shows.
+
+![The first-run screen and Cable Run](cable_run.png)
 
 ### Pairing a pack
 

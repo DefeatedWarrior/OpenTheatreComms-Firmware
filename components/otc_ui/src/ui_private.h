@@ -18,7 +18,8 @@ extern const otc_ui_item_t otc_ui_items[OTC_UI_ITEMS];
 
 /* The hidden game (ui_game.c). */
 void otc_ui_game_start(otc_ui_t *ui);
-void otc_ui_game_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_input_t *was);
+/* ok and back: those presses this tick (Back, Menu); turn: dial clicks not taken by the volume. */
+void otc_ui_game_tick(otc_ui_t *ui, bool ok, bool back, int turn);
 void otc_ui_game_draw(const otc_ui_t *ui, otc_fb_t *fb);
 
 #endif

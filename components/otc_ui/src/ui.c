@@ -188,10 +188,6 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
         ui->shift_used = true;
     }
 
-    if (ui->screen == OTC_UI_GAME) {
-        otc_ui_game_tick(ui, in, was);
-        return 0;
-    }
     if (ui->screen == OTC_UI_WELCOME) {
         int pos = clamp(ui->welcome_pos + turn, 0, OTC_UI_WELCOME_CHOICES - 1);
         ui->welcome_pos = (uint8_t)pos;
@@ -305,7 +301,9 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
         }
         break;
     }
-    case OTC_UI_GAME:
+    case OTC_UI_GAME: /* after the volume: Fn and a dial still set it mid-game */
+        otc_ui_game_tick(ui, ok, back, turn);
+        break;
     case OTC_UI_WELCOME:
         break;
     }

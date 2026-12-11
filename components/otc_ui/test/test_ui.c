@@ -751,8 +751,36 @@ static void test_key_profiles(void)
     CHECK_EQ(out.talk_mask, 0x8);
 }
 
-/* The hidden game: Fn and Back held on Info open it; Back jumps; a crash ends the run; Menu
- * leaves; a call closes it; the talk keys work throughout. */
+/* The hidden game, Cable Run. A simple player for it: head for the tape, never straight into
+ * the edge or the cable. Returns the dial clicks to send this tick. */
+static int cable_bot(void)
+{
+    const otc_ui_game_t *g = &ui.game;
+    if (g->turns[0] != 0) {
+        return 0;
+    }
+    uint16_t at = g->body[g->head];
+    int col = at % OTC_UI_GAME_COLS, row = at / OTC_UI_GAME_COLS;
+    int fc = g->food % OTC_UI_GAME_COLS, fr = g->food / OTC_UI_GAME_COLS;
+    static const int dc[4] = {1, 0, -1, 0}, dr[4] = {0, 1, 0, -1};
+    int best = 0, best_dist = 1 << 30; /* nothing free: carry on and tangle */
+    for (int t = -1; t <= 1; t++) { /* left, straight, right */
+        int d = (g->dir + 4 + t) % 4, c = col + dc[d], r = row + dr[d];
+        bool free = c >= 0 && c < OTC_UI_GAME_COLS && r >= 0 && r < OTC_UI_GAME_ROWS;
+        for (int i = 0; free && i < g->length - 1; i++) {
+            free = g->body[(g->head + OTC_UI_GAME_CELLS - i) % OTC_UI_GAME_CELLS] != r * OTC_UI_GAME_COLS + c;
+        }
+        int dist = abs(c - fc) + abs(r - fr) + (t != 0); /* rather straight on, all else equal */
+        if (free && dist < best_dist) {
+            best_dist = dist;
+            best = t;
+        }
+    }
+    return best;
+}
+
+/* Fn and Back held on Info open it; the dials steer; tape makes the cable longer; the edge
+ * tangles it; Menu leaves; a call closes it; the talk keys and the volume work throughout. */
 static void test_game(void)
 {
     start();
@@ -771,49 +799,55 @@ static void test_game(void)
     CHECK_EQ(ui.game.state, OTC_UI_GAME_READY);
     dump("game: ready");
 
-    tap(&in.back); /* start, with a jump */
+    tap(&in.back);
     CHECK_EQ(ui.game.state, OTC_UI_GAME_RUN);
-    CHECK(ui.game.y > 0);
-    run(1500);
-    CHECK_EQ(ui.game.y, 0); /* landed */
-    dump("game: running");
-
-    /* Jumping every case: watch for one close ahead and hop. Lasts well past the first few. */
-    for (int i = 0; i < 3000 && ui.game.state == OTC_UI_GAME_RUN; i++) {
-        bool near = false;
-        for (int c = 0; c < OTC_UI_GAME_CASES; c++) {
-            int32_t x = ui.game.case_x[c] / 16;
-            near |= x > 14 && x < 14 + 10 + ui.game.speed / 4;
-        }
-        in.back = (near && ui.game.y == 0) || (in.back && ui.game.vy > 0); /* held for a full jump */
-        run(OTC_UI_TICK_MS);
-    }
-    in.back = false;
-    if (ui.game.score <= 60) {
-        printf("game: state %d score %lu speed %ld y %ld cases %ld/%d/%d %ld/%d/%d %ld/%d/%d\n", ui.game.state,
-               (unsigned long)ui.game.score, (long)ui.game.speed, (long)ui.game.y, (long)ui.game.case_x[0] / 16,
-               ui.game.case_w[0], ui.game.case_h[0], (long)ui.game.case_x[1] / 16, ui.game.case_w[1],
-               ui.game.case_h[1], (long)ui.game.case_x[2] / 16, ui.game.case_w[2], ui.game.case_h[2]);
-    }
-    CHECK(ui.game.score > 60);
-    /* Standing still: the next case ends it. */
-    for (int i = 0; i < 1000 && ui.game.state == OTC_UI_GAME_RUN; i++) {
-        run(OTC_UI_TICK_MS);
-    }
-    CHECK_EQ(ui.game.state, OTC_UI_GAME_OVER);
-    CHECK_EQ(ui.game.best, ui.game.score);
-    dump("game: over");
-
-    /* Talk keys still talk in the game. */
-    in.key[0] = true;
-    run(1000);
-    CHECK_EQ(out.talk_mask, 1u << 0);
-    in.key[0] = false;
+    otc_ui_game_t *g = &ui.game;
+    /* Clockwise turns right: heading right, now down. */
+    uint16_t at = g->body[g->head];
+    g->food = 0; /* out of the way */
+    turn(0, 1);
+    run(300);
+    CHECK_EQ(g->dir, 1);
+    CHECK_EQ(g->body[g->head] / OTC_UI_GAME_COLS, at / OTC_UI_GAME_COLS + 1);
+    /* Tape straight ahead: collected, one longer. */
+    at = g->body[g->head];
+    g->food = (uint16_t)(at + OTC_UI_GAME_COLS);
+    run(300);
+    CHECK_EQ(g->score, 1);
+    CHECK_EQ(g->length, 5);
+    CHECK(g->food != at + OTC_UI_GAME_COLS);
+    /* Fn and a dial: the volume, not a turn. */
+    int32_t vol = ui.set.value[OTC_UI_SET_VOLUME];
+    in.func = true;
+    turn(1, 2);
+    in.func = false;
     run(OTC_UI_TICK_MS);
+    CHECK_EQ(ui.set.value[OTC_UI_SET_VOLUME], vol + 2);
+    CHECK_EQ(g->turns[0], 0);
+    CHECK_EQ(g->dir, 1);
+    /* The player collects plenty of tape, a talk key held for a while on the way. */
+    for (int i = 0; i < 20000 && g->state == OTC_UI_GAME_RUN && g->score < 12; i++) {
+        in.key[0] = i >= 50 && i < 80;
+        turn(0, cable_bot());
+        if (i == 79) {
+            CHECK_EQ(out.talk_mask, 1u << 0); /* the talk keys talk mid-game */
+        }
+    }
+    in.key[0] = false;
+    CHECK(g->score >= 12); /* a greedy player boxes itself in sooner or later */
+    dump("game: running");
+    /* Left alone, it runs into something. */
+    for (int i = 0; i < 2000 && g->state == OTC_UI_GAME_RUN; i++) {
+        run(OTC_UI_TICK_MS);
+    }
+    CHECK_EQ(g->state, OTC_UI_GAME_OVER);
+    CHECK_EQ(g->best, g->score);
+    dump("game: over");
 
     run(800);
     tap(&in.back); /* again */
-    CHECK_EQ(ui.game.state, OTC_UI_GAME_RUN);
+    CHECK_EQ(g->state, OTC_UI_GAME_RUN);
+    CHECK_EQ(g->score, 0);
     tap(&in.menu); /* leave, back to Info */
     CHECK_EQ(ui.screen, OTC_UI_EDIT);
 
