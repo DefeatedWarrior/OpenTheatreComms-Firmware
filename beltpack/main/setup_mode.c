@@ -56,6 +56,7 @@ static volatile int phones;
 static volatile int update_pct = -1; /* a firmware update in progress, else -1 */
 static volatile bool update_done;
 static volatile uint32_t restart_at_ms; /* 0 = none */
+static volatile bool restart_pairing;   /* ...into the show with the pairing screens open */
 static volatile bool restart_reset;      /* that restart is a factory reset */
 static uint32_t last_seen_ms;
 
@@ -77,7 +78,7 @@ static void screen_line(char *buf, size_t size)
     } else if (phones > 0) {
         snprintf(buf, size, "%d phone%s", phones, phones == 1 ? "" : "s");
     } else {
-        snprintf(buf, size, "Back: exit");
+        snprintf(buf, size, "Menu: exit");
     }
 }
 
@@ -495,6 +496,14 @@ static esp_err_t api_update(httpd_req_t *req)
     return send_json_ok(req, true, msg);
 }
 
+static esp_err_t api_pair_radio(httpd_req_t *req)
+{
+    seen();
+    restart_pairing = true;
+    restart_at_ms = now_ms() + 1000;
+    return send_json_ok(req, true, "restarting to pair: watch the pack's screen");
+}
+
 static esp_err_t api_done(httpd_req_t *req)
 {
     restart_at_ms = now_ms() + 1000;
@@ -543,6 +552,7 @@ static void web_start(void)
         {.uri = "/api/settings", .method = HTTP_POST, .handler = api_settings_post},
         {.uri = "/api/name", .method = HTTP_POST, .handler = api_name},
         {.uri = "/api/pair", .method = HTTP_POST, .handler = api_pair},
+        {.uri = "/api/pair_radio", .method = HTTP_POST, .handler = api_pair_radio},
         {.uri = "/api/update", .method = HTTP_POST, .handler = api_update},
         {.uri = "/api/done", .method = HTTP_POST, .handler = api_done},
         {.uri = "/api/factory_reset", .method = HTTP_POST, .handler = api_factory_reset},
@@ -563,6 +573,9 @@ static void watch_task(void *arg)
         if (restart_at_ms && (int32_t)(now - restart_at_ms) >= 0) {
             if (restart_reset) {
                 device_factory_reset();
+            }
+            if (restart_pairing) {
+                device_restart_into_pairing();
             }
             device_restart();
         }

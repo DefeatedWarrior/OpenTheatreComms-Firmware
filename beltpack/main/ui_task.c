@@ -74,7 +74,7 @@ static int top_failures;
 /* Setup mode: the screen it shows instead of the show's UI, and where its status line comes from. */
 static const otc_ui_setup_t *setup_screen;
 static void (*setup_line)(char *buf, size_t size);
-#define SETUP_EXIT_MS 2000 /* Back held this long leaves setup mode */
+#define SETUP_EXIT_MS 2000 /* Menu (back) held this long leaves setup mode */
 
 static StackType_t task_stack[UI_STACK_BYTES / sizeof(StackType_t)];
 static StaticTask_t task_tcb;
@@ -410,11 +410,11 @@ static void setup_task_loop(void)
         otc_ui_input_t in = {0};
         otc_ui_status_t st = {0};
         read_inputs(&in, &st);
-        if (in.back && !back_was) {
+        if (in.menu && !back_was) { /* Menu is the back button */
             back_since = now;
         }
-        back_was = in.back;
-        if (in.back && now - back_since >= SETUP_EXIT_MS) {
+        back_was = in.menu;
+        if (in.menu && now - back_since >= SETUP_EXIT_MS) {
             device_restart(); /* back to the show */
         }
         if (now - last_gauge >= GAUGE_EVERY_MS) {
@@ -499,7 +499,7 @@ static void pair_loop(void)
                 }
             }
         }
-        switch (otc_ui_pair_tick(&p, in.back, in.func, now)) {
+        switch (otc_ui_pair_tick(&p, in.menu, in.back, now) /* Menu cancels, Back held accepts */) {
         case OTC_UI_PAIR_ACCEPT:
             if (device_set_net(net_id, net_key)) {
                 ESP_LOGI(TAG, "pairing: paired to network %u (\"%s\")", net_id, p.base);
@@ -568,6 +568,11 @@ static void ui_task(void *arg)
     uint8_t key_profile[OTC_KEY_PROFILE_BYTES];
     device_key_profile(key_profile); /* the last base's, until this one sends its own */
     show_key_profile(key_profile);
+    bool welcome = device_needs_welcome();
+    if (welcome) {
+        otc_ui_welcome(&ui); /* new or factory reset: pair, web setup, or skip */
+    }
+    bool pair_now = device_pair_requested(); /* "Pair over the air" on setup mode's page */
 
     otc_ui_status_t st = {.battery_pct = -1, .hours_left = -1};
     uint32_t talk_off_seen = 0, key_profile_seen = 0;
@@ -673,6 +678,14 @@ static void ui_task(void *arg)
 
         otc_ui_out_t out;
         otc_ui_tick(&ui, &in, &st, now, &out);
+        if (pair_now && now - ui.splash_until < 0x80000000u) { /* once the start-up screen is over */
+            pair_now = false;
+            out.action = OTC_UI_ACTION_PAIR;
+        }
+        if (welcome && out.action != OTC_UI_ACTION_NONE) {
+            welcome = false;
+            device_set_welcomed(); /* answered: not shown again until a factory reset */
+        }
 
         /* Settings the UI changed: in force at once, stored once left alone. */
         for (int i = 0; i < OTC_UI_SET_COUNT; i++) {

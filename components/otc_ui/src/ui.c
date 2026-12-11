@@ -73,6 +73,12 @@ void otc_ui_init(otc_ui_t *ui, const otc_ui_settings_t *set, const char *version
     ui->st.hours_left = -1;
 }
 
+void otc_ui_welcome(otc_ui_t *ui)
+{
+    ui->screen = OTC_UI_WELCOME;
+    ui->welcome_pos = 0;
+}
+
 void otc_ui_set_key_label(otc_ui_t *ui, uint8_t key, const char *label)
 {
     if (key < OTC_UI_KEYS && label) {
@@ -137,21 +143,25 @@ static void close_menu(otc_ui_t *ui)
     ui->screen = OTC_UI_HOME;
 }
 
-/* Back and Menu held together: lock or unlock, once per hold. Returns true while the
- * two are held together (they then do nothing else). */
+/* What each button does. They keep the names printed on the case. */
+#define OK(i) ((i)->back)    /* Back: pick, hold to confirm; at home, forget the last caller */
+#define ESC(i) ((i)->menu)   /* Menu: open the menu, then back a step (closing it at the top) */
+#define SHIFT(i) ((i)->func) /* Fn: with a dial, the volume; with Menu, the lock; alone, Reply */
+
+/* Fn and Menu held together: lock or unlock, once per hold. Returns true while the two are held
+ * together (they then do nothing else). */
 static bool lock_combo(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_input_t *was)
 {
-    bool both = in->back && in->menu;
+    bool both = SHIFT(in) && ESC(in);
     if (!both) {
-        if (!in->back && !in->menu) {
+        if (!SHIFT(in) && !ESC(in)) {
             ui->lock_combo_done = false;
         }
         return ui->lock_combo_done; /* until both are let go */
     }
-    if (!(was->back && was->menu)) {
+    if (!(SHIFT(was) && ESC(was))) {
         ui->lock_combo_ms = ui->now_ms;
     }
-    ui->menu_used_for_volume = true; /* letting go of Menu is not a tap */
     if (!ui->lock_combo_done && ui->now_ms - ui->lock_combo_ms >= OTC_UI_LOCK_MS) {
         ui->lock_combo_done = true;
         ui->locked = !ui->locked;
@@ -161,54 +171,63 @@ static bool lock_combo(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_inpu
     return true;
 }
 
-/* The Menu button, the dials and the menu. Returns the settings changed. */
+/* The buttons, the dials and the menu. Returns the settings changed. */
 static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_input_t *was)
 {
     uint32_t changed = 0;
     const uint32_t now = ui->now_ms;
     int turn = in->dial[0] + in->dial[1];
+    bool ok_edge = OK(in) && !OK(was), esc_edge = ESC(in) && !ESC(was);
 
+    /* Fn is a Shift: used with anything else, it is not Reply for the rest of the press. */
+    if (SHIFT(in) && !SHIFT(was)) {
+        ui->shift_down_ms = now;
+        ui->shift_used = false;
+    }
+    if (SHIFT(in) && (turn != 0 || ok_edge || esc_edge || OK(in) || ESC(in))) {
+        ui->shift_used = true;
+    }
+
+    if (ui->screen == OTC_UI_GAME) {
+        otc_ui_game_tick(ui, in, was);
+        return 0;
+    }
+    if (ui->screen == OTC_UI_WELCOME) {
+        int pos = clamp(ui->welcome_pos + turn, 0, OTC_UI_WELCOME_CHOICES - 1);
+        ui->welcome_pos = (uint8_t)pos;
+        if (ok_edge && !SHIFT(in)) {
+            static const otc_ui_action_t pick[OTC_UI_WELCOME_CHOICES] = {
+                OTC_UI_ACTION_PAIR, OTC_UI_ACTION_SETUP, OTC_UI_ACTION_WELCOME_SKIP};
+            ui->action = pick[pos];
+            close_menu(ui);
+        }
+        return 0;
+    }
     if (lock_combo(ui, in, was)) {
         return 0;
     }
     if (ui->locked) {
-        bool tried = turn != 0 || (in->menu && !was->menu) || (in->back && !was->back);
-        if (tried) {
-            notice(ui, "Locked: Back+Menu");
+        if (turn != 0 || ok_edge || esc_edge) {
+            notice(ui, "Locked: Fn+Menu");
         }
         return 0;
     }
 
-    /* Menu: a tap opens or closes the menu; held, the dials set the earpiece volume. */
-    if (in->menu && !was->menu) {
-        ui->menu_down_ms = now;
-        ui->menu_used_for_volume = false;
-    }
-    if (in->menu) {
+    /* Fn held, a dial: the earpiece volume, on any screen. */
+    if (SHIFT(in)) {
         if (turn) {
             changed |= nudge(ui, OTC_UI_SET_VOLUME, turn);
-            ui->menu_used_for_volume = true;
             ui->volume_shown_until = now + OTC_UI_OVERLAY_MS;
             ui->level_key = -1;
         }
-        turn = 0; /* the turn went to the volume */
-    } else if (was->menu) {
-        if (!ui->menu_used_for_volume && now - ui->menu_down_ms < OTC_UI_TAP_MS) {
-            if (ui->screen == OTC_UI_HOME) {
-                ui->screen = OTC_UI_MENU;
-                ui->menu_pos = 0;
-                ui->menu_top = 0;
-            } else {
-                close_menu(ui);
-            }
-        }
+        turn = 0;
     }
+    bool ok = ok_edge && !SHIFT(in), back = esc_edge && !SHIFT(in);
 
-    bool back = in->back && !was->back, func = in->func && !was->func;
     switch (ui->screen) {
     case OTC_UI_HOME:
         /* Each dial sets the level of its pair's last-used key, if that key listens. */
-        for (int d = 0; d < 2 && !in->menu; d++) {
+        for (int d = 0; d < 2 && !SHIFT(in); d++) {
             uint8_t key = ui->selected[d];
             if (in->dial[d] && (ui->listen_keys & (1u << key))) {
                 changed |= nudge(ui, OTC_UI_SET_LEVEL1 + key, in->dial[d]);
@@ -217,7 +236,11 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
                 ui->volume_shown_until = now; /* the newest overlay wins */
             }
         }
-        if (back) {
+        if (back) { /* Menu: open the menu */
+            ui->screen = OTC_UI_MENU;
+            ui->menu_pos = 0;
+            ui->menu_top = 0;
+        } else if (ok) { /* Back at home: forget the last caller */
             ui->last_caller = 0;
         }
         break;
@@ -229,12 +252,13 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
         } else if (pos >= ui->menu_top + OTC_UI_MENU_ROWS) {
             ui->menu_top = (uint8_t)(pos - OTC_UI_MENU_ROWS + 1);
         }
-        if (func && otc_ui_items[pos].setting == OTC_UI_PAGE_PAIR) {
+        if (ok && otc_ui_items[pos].setting == OTC_UI_PAGE_PAIR) {
             close_menu(ui);
             ui->action = OTC_UI_ACTION_PAIR;
-        } else if (func) {
+        } else if (ok) {
             ui->screen = OTC_UI_EDIT;
-            ui->fn_armed = false; /* the press that opened a confirm page does not count */
+            ui->ok_armed = false; /* the press that opened a confirm page does not count */
+            ui->game_armed = false;
         } else if (back) {
             close_menu(ui);
         }
@@ -243,14 +267,14 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
     case OTC_UI_EDIT: {
         int which = otc_ui_items[ui->menu_pos].setting;
         if (which == OTC_UI_PAGE_SETUP || which == OTC_UI_PAGE_RESET) {
-            /* Confirm by holding Fn: a stray press cannot wipe a pack mid-show. */
-            if (func) {
-                ui->fn_armed = true;
-                ui->fn_down_ms = now;
-            } else if (!in->func) {
-                ui->fn_armed = false;
-            } else if (ui->fn_armed && now - ui->fn_down_ms >= OTC_UI_CONFIRM_MS) {
-                ui->fn_armed = false;
+            /* Confirm by holding OK: a stray press cannot wipe a pack mid-show. */
+            if (ok) {
+                ui->ok_armed = true;
+                ui->ok_down_ms = now;
+            } else if (!OK(in) || SHIFT(in)) {
+                ui->ok_armed = false;
+            } else if (ui->ok_armed && now - ui->ok_down_ms >= OTC_UI_CONFIRM_MS) {
+                ui->ok_armed = false;
                 ui->action = which == OTC_UI_PAGE_SETUP ? OTC_UI_ACTION_SETUP : OTC_UI_ACTION_FACTORY_RESET;
             }
             if (back) {
@@ -258,14 +282,32 @@ static uint32_t navigate(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_in
             }
             break;
         }
+        if (which == OTC_UI_PAGE_INFO) {
+            /* Fn and Back held together for a while: the hidden game. */
+            bool both = SHIFT(in) && OK(in);
+            if (both && !(SHIFT(was) && OK(was))) {
+                ui->game_armed = true;
+                ui->game_down_ms = now;
+            } else if (!both) {
+                ui->game_armed = false;
+            } else if (ui->game_armed && now - ui->game_down_ms >= OTC_UI_GAME_HOLD_MS) {
+                ui->game_armed = false;
+                ui->screen = OTC_UI_GAME;
+                otc_ui_game_start(ui);
+                break;
+            }
+        }
         if (which >= 0 && turn) {
             changed |= nudge(ui, which, turn);
         }
-        if (func || back) {
+        if (ok || back) {
             ui->screen = OTC_UI_MENU;
         }
         break;
     }
+    case OTC_UI_GAME:
+    case OTC_UI_WELCOME:
+        break;
     }
     return changed;
 }
@@ -356,6 +398,9 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
     if (st->caller_id && st->caller_id != ui->st.caller_id) {
         ui->last_caller = st->caller_id;
     }
+    if (st->called && !ui->was_called && ui->screen == OTC_UI_GAME) {
+        close_menu(ui); /* the game gives way to the call */
+    }
     if (st->called && !ui->was_called) {
         if (st->caller_id) {
             ui->last_caller = st->caller_id;
@@ -396,7 +441,10 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
     out->action = ui->action;
     ui->action = OTC_UI_ACTION_NONE;
     sync_modes(ui); /* a mode just changed in the menu applies now */
-    out->reply = in->func && ui->screen == OTC_UI_HOME && ui->last_caller != 0;
+    /* Reply: Fn held on its own for a moment at home, and on until it is let go. */
+    out->reply = SHIFT(in) && ui->last_caller != 0 &&
+                 (ui->replying || (ui->screen == OTC_UI_HOME && !ui->shift_used &&
+                                   now_ms - ui->shift_down_ms >= OTC_UI_REPLY_MS));
     /* Something new started: a key opened, a call, Reply. Say so in big letters. */
     if ((out->talk_mask & ~ui->talk_mask) || (out->call_mask & ~ui->call_mask) || (out->reply && !ui->replying)) {
         ui->popup_until = now_ms + OTC_UI_POPUP_MS;
@@ -411,11 +459,12 @@ void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *
     /* The menu closes by itself when left alone; the screen dims. Talking, a call or a
      * message on screen all count as something happening. */
     bool busy = anything_pressed(in) || st->called || out->talk_mask || out->call_mask ||
-                before(now_ms, ui->notice_until);
+                before(now_ms, ui->notice_until) ||
+                (ui->screen == OTC_UI_GAME && ui->game.state == OTC_UI_GAME_RUN);
     if (busy) {
         ui->active_ms = now_ms;
     }
-    if (ui->screen != OTC_UI_HOME && now_ms - ui->active_ms >= OTC_UI_MENU_IDLE_MS) {
+    if (ui->screen != OTC_UI_HOME && ui->screen != OTC_UI_WELCOME && now_ms - ui->active_ms >= OTC_UI_MENU_IDLE_MS) {
         close_menu(ui);
     }
     int32_t dim_after = ui->set.value[OTC_UI_SET_DIM];

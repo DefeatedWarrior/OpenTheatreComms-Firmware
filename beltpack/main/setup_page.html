@@ -66,6 +66,12 @@ details summary { cursor:pointer; color:var(--accent); }
   <input id="net" inputmode="numeric" placeholder="1 to 65535">
   <label for="key">Network key (32 hex digits, from the base)</label>
   <input id="key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 00112233445566778899aabbccddeeff">
+  <p class="sub">Easiest: put the base in pairing mode, then pair over the air. The pack restarts into the show with
+    its pairing screens open; check the code on its screen matches the base's and hold Back to accept.</p>
+  <div class="row">
+    <button onclick="pairRadio()">Pair over the air</button>
+  </div>
+  <p class="sub">Or type the base's network in:</p>
   <div class="row">
     <button onclick="pair(false)">Pair</button>
     <button class="plain" onclick="pair(true)">Make a new network</button>
@@ -280,6 +286,10 @@ async function pair(fresh) {
   if (fresh) data.new = '1'; else data.key = $('key').value.trim().replace(/\s/g, '');
   say('pair-msg', await post('/api/pair', data));
   loadStatus();
+}
+
+async function pairRadio() {
+  say('pair-msg', await post('/api/pair_radio', {}));
 }
 
 async function unpair() {

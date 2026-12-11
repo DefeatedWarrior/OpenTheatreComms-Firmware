@@ -130,38 +130,33 @@ static void test_dials_follow_last_key(void)
     CHECK_EQ(ui.level_key, -1);
 }
 
-/* Menu held and turned: the volume, and no menu. A quick tap: the menu. */
+/* Fn held and turned: the volume. Menu opens the menu and closes it. */
 static void test_menu_button(void)
 {
     start();
-    in.menu = true;
+    in.func = true;
     run(200);
     turn(0, 3);
     turn(1, -1);
     run(1000);
-    in.menu = false;
+    in.func = false;
     run(OTC_UI_TICK_MS);
     CHECK_EQ(ui.set.value[OTC_UI_SET_VOLUME], -8);
     CHECK(changed == (1u << OTC_UI_SET_VOLUME)); /* the key levels did not move */
     CHECK_EQ(ui.screen, OTC_UI_HOME);
-    dump("volume while Menu held");
+    dump("volume while Fn held");
 
-    /* Even a short press that turned is not a tap. */
-    in.menu = true;
-    turn(0, 1);
-    in.menu = false;
-    run(OTC_UI_TICK_MS);
+    /* Fn alone opens nothing; Menu opens the menu and closes it again. */
+    tap(&in.func);
     CHECK_EQ(ui.screen, OTC_UI_HOME);
-
-    /* A long press with no turn does nothing. */
-    in.menu = true;
-    run(OTC_UI_TAP_MS + 100);
-    in.menu = false;
-    run(OTC_UI_TICK_MS);
-    CHECK_EQ(ui.screen, OTC_UI_HOME);
-
     tap(&in.menu);
     CHECK_EQ(ui.screen, OTC_UI_MENU);
+    in.func = true; /* the volume from inside the menu too, without moving the menu */
+    turn(0, 1);
+    in.func = false;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(ui.menu_pos, 0);
+    CHECK_EQ(ui.set.value[OTC_UI_SET_VOLUME], -7);
     tap(&in.menu);
     CHECK_EQ(ui.screen, OTC_UI_HOME);
 }
@@ -178,22 +173,22 @@ static void test_menu(void)
     CHECK_EQ(ui.menu_pos, OTC_UI_ITEMS - 1); /* stops at the end */
     turn(1, -(OTC_UI_ITEMS - 2));           /* back to Sidetone */
     changed = 0;
-    tap(&in.func);
+    tap(&in.back);
     CHECK_EQ(ui.screen, OTC_UI_EDIT);
     turn(0, -2);
     CHECK_EQ(ui.set.value[OTC_UI_SET_SIDETONE], 2);
     CHECK(changed == (1u << OTC_UI_SET_SIDETONE));
     dump("editing sidetone");
-    tap(&in.func);
-    CHECK_EQ(ui.screen, OTC_UI_MENU);
     tap(&in.back);
+    CHECK_EQ(ui.screen, OTC_UI_MENU);
+    tap(&in.menu);
     CHECK_EQ(ui.screen, OTC_UI_HOME);
 
     /* The Info page sets nothing. */
     tap(&in.menu);
     turn(0, OTC_UI_ITEMS);
     turn(0, -3);
-    tap(&in.func);
+    tap(&in.back);
     changed = 0;
     turn(0, 3);
     CHECK_EQ(changed, 0);
@@ -220,7 +215,7 @@ static void test_talk_in_menu(void)
     CHECK_EQ(out.talk_mask, 0);
 
     /* A tap latches, at home too: a big banner, then key 1's tile filled in. */
-    tap(&in.back);
+    tap(&in.menu);
     tap(&in.key[0]);
     run(500);
     CHECK_EQ(out.talk_mask, 1u << 0);
@@ -236,7 +231,7 @@ static void test_talk_in_menu(void)
     dump("key 1 latched");
 }
 
-/* A call coming in: buzz three times, flash the keys, show who; Function replies. */
+/* A call coming in: buzz three times, flash the keys, show who; Fn held replies. */
 static void test_call(void)
 {
     start();
@@ -269,21 +264,25 @@ static void test_call(void)
     st.called = false;
     st.call_keys = 0;
     in.func = true;
+    run(OTC_UI_REPLY_MS - 100);
+    CHECK(!out.reply); /* not yet: it might be a Shift combo */
     run(200);
+    CHECK(out.reply);
+    turn(0, 2); /* the volume while replying keeps the reply going */
     CHECK(out.reply);
     dump("reply held");
     in.func = false;
     run(OTC_UI_TICK_MS);
     CHECK(!out.reply);
 
-    /* Shown for a while after, then gone; Back forgets the caller. */
+    /* Shown for a while after, then gone; Back at home forgets the caller. */
     CHECK(ui.call_shown);
     run(OTC_UI_CALL_SHOWN_MS);
     CHECK(!ui.call_shown);
     tap(&in.back);
     CHECK_EQ(ui.last_caller, 0);
     in.func = true;
-    run(100);
+    run(OTC_UI_REPLY_MS + 100);
     CHECK(!out.reply);
     in.func = false;
 }
@@ -350,13 +349,13 @@ static void test_key_modes(void)
     CHECK_EQ(ui.menu_pos, 7);
     CHECK(ui.menu_top > 0); /* scrolled */
     dump("menu scrolled to key 2 mode");
-    tap(&in.func);
+    tap(&in.back);
     turn(0, -1); /* Auto -> Hold */
     CHECK_EQ(ui.set.value[OTC_UI_SET_MODE2], OTC_KEY_MOMENTARY);
     CHECK(changed & (1u << OTC_UI_SET_MODE2));
     dump("key 2 mode: hold");
-    tap(&in.back);
-    tap(&in.back);
+    tap(&in.menu);
+    tap(&in.menu);
     tap(&in.key[1]); /* a tap no longer latches */
     run(500);
     CHECK_EQ(out.talk_mask, 0);
@@ -373,35 +372,35 @@ static void test_key_modes(void)
 static void test_lock(void)
 {
     start();
-    in.back = in.menu = true;
+    in.func = in.menu = true;
     run(OTC_UI_LOCK_MS - 100);
     CHECK(!ui.locked);
     run(200);
     CHECK(ui.locked);
     run(1000); /* still held: no second toggle */
     CHECK(ui.locked);
-    in.back = in.menu = false;
+    in.func = in.menu = false;
     run(OTC_UI_TICK_MS);
-    CHECK_EQ(ui.screen, OTC_UI_HOME); /* letting go of Menu was not a tap */
+    CHECK_EQ(ui.screen, OTC_UI_HOME);
     dump("locked");
 
     changed = 0;
     turn(0, 3);
-    tap(&in.menu);
-    in.menu = true;
+    tap(&in.back);
+    in.func = true;
     turn(1, 2);
-    in.menu = false;
+    in.func = false;
     run(OTC_UI_TICK_MS);
     CHECK_EQ(changed, 0);
     CHECK_EQ(ui.screen, OTC_UI_HOME);
-    CHECK(strcmp(ui.notice, "Locked: Back+Menu") == 0);
+    CHECK(strcmp(ui.notice, "Locked: Fn+Menu") == 0);
     tap(&in.key[2]);
     run(500);
     CHECK_EQ(out.talk_mask, 1u << 2);
 
-    in.back = in.menu = true;
+    in.func = in.menu = true;
     run(OTC_UI_LOCK_MS + 100);
-    in.back = in.menu = false;
+    in.func = in.menu = false;
     run(OTC_UI_TICK_MS);
     CHECK(!ui.locked);
     turn(0, 1);
@@ -490,7 +489,7 @@ static void test_screens(void)
     dump("weak signal");
     tap(&in.menu);
     turn(0, OTC_UI_ITEMS - 4);
-    tap(&in.func);
+    tap(&in.back);
     dump("info");
 }
 
@@ -502,39 +501,39 @@ static void test_confirm(void)
     tap(&in.menu);
     turn(0, OTC_UI_ITEMS); /* Factory reset, the last */
     /* The press that opens the page, held on, does nothing. */
-    in.func = true;
+    in.back = true;
     run(OTC_UI_CONFIRM_MS + 500);
-    in.func = false;
+    in.back = false;
     run(OTC_UI_TICK_MS);
     CHECK_EQ(ui.screen, OTC_UI_EDIT);
     CHECK_EQ(action, OTC_UI_ACTION_NONE);
     /* A short press does nothing either. */
-    tap(&in.func);
+    tap(&in.back);
     CHECK_EQ(action, OTC_UI_ACTION_NONE);
-    in.func = true;
+    in.back = true;
     run(OTC_UI_CONFIRM_MS / 2);
     dump("factory reset, held halfway");
-    in.func = false;
+    in.back = false;
     run(OTC_UI_TICK_MS);
     CHECK_EQ(action, OTC_UI_ACTION_NONE);
     /* Held the whole time: reset, once. */
-    in.func = true;
+    in.back = true;
     run(OTC_UI_CONFIRM_MS + 100);
     CHECK_EQ(action, OTC_UI_ACTION_FACTORY_RESET);
     action = OTC_UI_ACTION_NONE;
     run(OTC_UI_CONFIRM_MS + 100);
     CHECK_EQ(action, OTC_UI_ACTION_NONE);
-    in.func = false;
+    in.back = false;
     run(OTC_UI_TICK_MS);
     /* Back leaves; the page above is setup mode. */
-    tap(&in.back);
+    tap(&in.menu);
     CHECK_EQ(ui.screen, OTC_UI_MENU);
     turn(0, -1);
-    tap(&in.func);
+    tap(&in.back);
     dump("setup mode");
-    in.func = true;
+    in.back = true;
     run(OTC_UI_CONFIRM_MS + 100);
-    in.func = false;
+    in.back = false;
     run(OTC_UI_TICK_MS);
     CHECK_EQ(action, OTC_UI_ACTION_SETUP);
 }
@@ -547,7 +546,7 @@ static void test_pair_menu(void)
     action = OTC_UI_ACTION_NONE;
     tap(&in.menu);
     turn(0, OTC_UI_ITEMS - 3); /* Pair to base */
-    tap(&in.func);
+    tap(&in.back);
     CHECK_EQ(action, OTC_UI_ACTION_PAIR);
     CHECK_EQ(ui.screen, OTC_UI_HOME);
 }
@@ -752,6 +751,114 @@ static void test_key_profiles(void)
     CHECK_EQ(out.talk_mask, 0x8);
 }
 
+/* The hidden game: Fn and Back held on Info open it; Back jumps; a crash ends the run; Menu
+ * leaves; a call closes it; the talk keys work throughout. */
+static void test_game(void)
+{
+    start();
+    tap(&in.menu);
+    turn(0, OTC_UI_ITEMS - 4); /* Info */
+    tap(&in.back);
+    CHECK_EQ(ui.screen, OTC_UI_EDIT);
+    in.func = true;
+    in.back = true;
+    run(OTC_UI_GAME_HOLD_MS - 200);
+    CHECK_EQ(ui.screen, OTC_UI_EDIT);
+    run(400);
+    CHECK_EQ(ui.screen, OTC_UI_GAME);
+    in.func = in.back = false;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(ui.game.state, OTC_UI_GAME_READY);
+    dump("game: ready");
+
+    tap(&in.back); /* start, with a jump */
+    CHECK_EQ(ui.game.state, OTC_UI_GAME_RUN);
+    CHECK(ui.game.y > 0);
+    run(1500);
+    CHECK_EQ(ui.game.y, 0); /* landed */
+    dump("game: running");
+
+    /* Jumping every case: watch for one close ahead and hop. Lasts well past the first few. */
+    for (int i = 0; i < 3000 && ui.game.state == OTC_UI_GAME_RUN; i++) {
+        bool near = false;
+        for (int c = 0; c < OTC_UI_GAME_CASES; c++) {
+            int32_t x = ui.game.case_x[c] / 16;
+            near |= x > 14 && x < 14 + 10 + ui.game.speed / 4;
+        }
+        in.back = (near && ui.game.y == 0) || (in.back && ui.game.vy > 0); /* held for a full jump */
+        run(OTC_UI_TICK_MS);
+    }
+    in.back = false;
+    if (ui.game.score <= 60) {
+        printf("game: state %d score %lu speed %ld y %ld cases %ld/%d/%d %ld/%d/%d %ld/%d/%d\n", ui.game.state,
+               (unsigned long)ui.game.score, (long)ui.game.speed, (long)ui.game.y, (long)ui.game.case_x[0] / 16,
+               ui.game.case_w[0], ui.game.case_h[0], (long)ui.game.case_x[1] / 16, ui.game.case_w[1],
+               ui.game.case_h[1], (long)ui.game.case_x[2] / 16, ui.game.case_w[2], ui.game.case_h[2]);
+    }
+    CHECK(ui.game.score > 60);
+    /* Standing still: the next case ends it. */
+    for (int i = 0; i < 1000 && ui.game.state == OTC_UI_GAME_RUN; i++) {
+        run(OTC_UI_TICK_MS);
+    }
+    CHECK_EQ(ui.game.state, OTC_UI_GAME_OVER);
+    CHECK_EQ(ui.game.best, ui.game.score);
+    dump("game: over");
+
+    /* Talk keys still talk in the game. */
+    in.key[0] = true;
+    run(1000);
+    CHECK_EQ(out.talk_mask, 1u << 0);
+    in.key[0] = false;
+    run(OTC_UI_TICK_MS);
+
+    run(800);
+    tap(&in.back); /* again */
+    CHECK_EQ(ui.game.state, OTC_UI_GAME_RUN);
+    tap(&in.menu); /* leave, back to Info */
+    CHECK_EQ(ui.screen, OTC_UI_EDIT);
+
+    /* A call closes the game. */
+    in.func = in.back = true;
+    run(OTC_UI_GAME_HOLD_MS + 100);
+    in.func = in.back = false;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(ui.screen, OTC_UI_GAME);
+    st.called = true;
+    st.caller_id = 4;
+    run(OTC_UI_TICK_MS);
+    CHECK_EQ(ui.screen, OTC_UI_HOME);
+    st.called = false;
+}
+
+/* The first-run screen: stays until a choice, a dial moves, Back picks; talk keys still work. */
+static void test_welcome(void)
+{
+    start();
+    otc_ui_welcome(&ui);
+    action = OTC_UI_ACTION_NONE;
+    run(OTC_UI_MENU_IDLE_MS + 1000);
+    CHECK_EQ(ui.screen, OTC_UI_WELCOME); /* does not close by itself */
+    dump("first run");
+    tap(&in.menu); /* Menu does not leave it */
+    CHECK_EQ(ui.screen, OTC_UI_WELCOME);
+    in.key[1] = true;
+    run(1000);
+    CHECK_EQ(out.talk_mask, 1u << 1);
+    in.key[1] = false;
+    run(OTC_UI_TICK_MS);
+    tap(&in.back);
+    CHECK_EQ(action, OTC_UI_ACTION_PAIR);
+    CHECK_EQ(ui.screen, OTC_UI_HOME);
+    otc_ui_welcome(&ui);
+    turn(0, 1);
+    tap(&in.back);
+    CHECK_EQ(action, OTC_UI_ACTION_SETUP);
+    otc_ui_welcome(&ui);
+    turn(1, 5);
+    tap(&in.back);
+    CHECK_EQ(action, OTC_UI_ACTION_WELCOME_SKIP);
+}
+
 int main(void)
 {
     test_dials_follow_last_key();
@@ -771,5 +878,7 @@ int main(void)
     test_pair_screens();
     test_setup_screen();
     test_key_profiles();
+    test_game();
+    test_welcome();
     return TEST_RESULT();
 }

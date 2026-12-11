@@ -48,6 +48,12 @@ bool device_set_key_profile(const uint8_t profile[OTC_KEY_PROFILE_BYTES]);
 bool device_setup_requested(void);
 /* Restart into setup mode, or into the show. Do not return. */
 void device_restart_into_setup(void);
+/* Restart into the show with the pairing screens already open (from setup mode's page). */
+void device_restart_into_pairing(void);
+bool device_pair_requested(void);
+/* A new or factory-reset pack, not paired, that has not answered the first-run screen yet. */
+bool device_needs_welcome(void);
+void device_set_welcomed(void);
 void device_restart(void);
 /* Hold the power on (PWR_HOLD high, kept through a restart), or let go of it. */
 void device_power_hold(bool on);

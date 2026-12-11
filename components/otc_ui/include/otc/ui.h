@@ -38,7 +38,9 @@ extern "C" {
 #define OTC_UI_TICK_MS 20
 
 /* Timings, ms. */
-#define OTC_UI_TAP_MS 600            /* Menu released sooner than this, with no turn, is a tap */
+/* The buttons keep the names printed on the case; what they do (otc_ui_input_t):
+ * Menu opens the menu and, inside it, goes back a step; Back picks (held: confirms); Fn = Shift. */
+#define OTC_UI_REPLY_MS 300          /* Fn held alone this long starts Reply, so a Shift combo never does */
 #define OTC_UI_OVERLAY_MS 1500       /* a level or volume change stays on screen this long */
 #define OTC_UI_MENU_IDLE_MS 20000    /* the menu closes after this long untouched */
 #define OTC_UI_CALL_SHOWN_MS 10000   /* the caller stays on screen this long after a call */
@@ -49,13 +51,14 @@ extern "C" {
 #define OTC_UI_LOW_BATTERY_PCT 15
 #define OTC_UI_ITEMS 14              /* menu entries */
 #define OTC_UI_MENU_ROWS 6           /* entries on screen at once */
-#define OTC_UI_LOCK_MS 1000          /* Back and Menu held together this long: lock or unlock */
+#define OTC_UI_LOCK_MS 1000          /* Fn and Menu held together this long: lock or unlock */
 #define OTC_UI_NOTICE_MS 2000        /* a notice ("Locked") stays this long */
 #define OTC_UI_SPLASH_MS 1500        /* the start-up screen */
 #define OTC_UI_DIM_STEP_MS 10000     /* the dim setting counts in these */
 #define OTC_UI_TALK_OFF_BUZZ_MS 300
 #define OTC_UI_POPUP_MS 1500         /* "TALK CH 3" in big letters when talk, a call or Reply starts */
-#define OTC_UI_CONFIRM_MS 2000       /* Fn held this long on a confirm page (setup, factory reset) */
+#define OTC_UI_CONFIRM_MS 2000       /* Back (OK) held this long on a confirm page (setup, factory reset) */
+#define OTC_UI_GAME_HOLD_MS 2000     /* Fn and Back held together this long on Info: the hidden game */
 
 /* Lights, in this order (the UI task maps them to the LED driver's outputs). */
 enum { OTC_UI_LED_KEY1, OTC_UI_LED_KEY2, OTC_UI_LED_KEY3, OTC_UI_LED_KEY4, OTC_UI_LED_LINK, OTC_UI_LED_BATTERY,
@@ -112,7 +115,7 @@ typedef struct {
 /* Raw inputs for one tick. Keys and buttons already debounced. */
 typedef struct {
     bool key[OTC_UI_KEYS];
-    bool back, func, menu;
+    bool back, func, menu; /* by their printed names: Menu opens the menu and goes back, Back picks, Fn = Shift */
     int8_t dial[2]; /* clicks since the last tick, positive = clockwise */
 } otc_ui_input_t;
 
@@ -127,6 +130,7 @@ typedef enum {
     OTC_UI_ACTION_SETUP,         /* restart into setup mode (Wi-Fi hotspot and set-up pages) */
     OTC_UI_ACTION_FACTORY_RESET, /* erase settings and pairing, then restart */
     OTC_UI_ACTION_PAIR,          /* "Pair to base": the UI task runs the pairing screens (ui_pair.h) */
+    OTC_UI_ACTION_WELCOME_SKIP,  /* the first-run screen was left with Skip: do not show it again */
 } otc_ui_action_t;
 
 typedef struct {
@@ -140,7 +144,26 @@ typedef struct {
     otc_ui_action_t action; /* chosen this tick: the UI task carries it out */
 } otc_ui_out_t;
 
-typedef enum { OTC_UI_HOME, OTC_UI_MENU, OTC_UI_EDIT } otc_ui_screen_t;
+typedef enum { OTC_UI_HOME, OTC_UI_MENU, OTC_UI_EDIT, OTC_UI_GAME, OTC_UI_WELCOME } otc_ui_screen_t;
+
+#define OTC_UI_WELCOME_CHOICES 3 /* Pair to base, Web setup, Skip */
+
+/* The hidden game (ui_game.c): a stagehand runs across the stage, jumping road cases. Positions
+ * in 1/16 pixel. */
+#define OTC_UI_GAME_CASES 3
+typedef enum { OTC_UI_GAME_READY, OTC_UI_GAME_RUN, OTC_UI_GAME_OVER } otc_ui_game_state_t;
+typedef struct {
+    otc_ui_game_state_t state;
+    int32_t y, vy;      /* height of the feet above the floor (up is positive) and its speed */
+    int32_t speed;      /* how fast the stage scrolls, per tick */
+    uint32_t distance;  /* scrolled so far, for the score and the floor's dashes */
+    int32_t case_x[OTC_UI_GAME_CASES]; /* left edges, or far off stage for an empty slot */
+    uint8_t case_w[OTC_UI_GAME_CASES], case_h[OTC_UI_GAME_CASES];
+    int32_t next_gap;   /* pixels to the next case */
+    uint32_t rng;
+    uint32_t score, best; /* best is kept until power-off */
+    uint32_t over_ms;   /* when the run ended */
+} otc_ui_game_t;
 
 typedef struct {
     otc_ui_settings_t set;
@@ -155,9 +178,9 @@ typedef struct {
     uint8_t selected[2];    /* key each dial sets: 0 or 1 (left), 2 or 3 (right) */
     uint32_t level_shown_until;
     int8_t level_key;       /* key whose level is shown big, -1 none */
-    /* Menu button */
-    bool menu_used_for_volume;
-    uint32_t menu_down_ms;
+    /* Fn (Shift) */
+    bool shift_used;        /* Fn went with another control this press: it is not Reply */
+    uint32_t shift_down_ms;
     uint32_t volume_shown_until;
     /* menu */
     otc_ui_screen_t screen;
@@ -182,8 +205,12 @@ typedef struct {
     bool dim;
     uint32_t splash_until;
     char version[OTC_UI_VERSION_MAX + 1];
-    bool fn_armed;          /* Fn pressed on a confirm page, held since fn_down_ms */
-    uint32_t fn_down_ms;
+    bool ok_armed;          /* Back (OK) pressed on a confirm page, held since ok_down_ms */
+    uint32_t ok_down_ms;
+    bool game_armed;        /* Fn and Back held together on Info since game_down_ms */
+    uint32_t game_down_ms;
+    otc_ui_game_t game;
+    uint8_t welcome_pos;    /* the choice under the cursor on the first-run screen */
     otc_ui_action_t action; /* confirmed, waiting to go out */
 } otc_ui_t;
 
@@ -215,6 +242,11 @@ void otc_ui_set_value(otc_ui_t *ui, otc_ui_setting_t which, int32_t value);
 /* One tick: inputs and status in, wishes out. */
 void otc_ui_tick(otc_ui_t *ui, const otc_ui_input_t *in, const otc_ui_status_t *st, uint32_t now_ms,
                  otc_ui_out_t *out);
+
+/* The first-run screen (a new or factory-reset pack that is not paired): Pair to base, Web
+ * setup or Skip, picked with a dial and Back. Its choice comes out as the PAIR, SETUP or
+ * WELCOME_SKIP action, and it does not close by itself. */
+void otc_ui_welcome(otc_ui_t *ui);
 
 /* Draw the current screen. */
 void otc_ui_draw(const otc_ui_t *ui, otc_fb_t *fb);

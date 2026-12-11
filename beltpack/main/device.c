@@ -32,6 +32,7 @@ static const uint8_t DEV_KEY[OTC_KEY_BYTES] = {'O', 'T', 'C', ' ', 'd', 'e', 'v'
 /* Survives a software restart, not a power cycle: asks the next start for setup mode without
  * writing flash. Random at power-up, so the value must match exactly. */
 #define SETUP_MAGIC 0x5e7a9b1cu
+#define PAIR_MAGIC 0x9a17b0c3u /* the same, for "start pairing as soon as the show starts" */
 static RTC_NOINIT_ATTR uint32_t boot_request;
 
 /* Which task the watchdog found stuck, for the next start to record (device_note_stuck). */
@@ -50,7 +51,8 @@ static uint16_t net_id = DEV_NET_ID;
 static uint8_t net_key[OTC_KEY_BYTES];
 static char name[DEVICE_NAME_MAX + 1];
 static uint8_t key_profile[OTC_KEY_PROFILE_BYTES];
-static bool setup_requested;
+static bool setup_requested, pair_requested;
+static uint8_t welcomed; /* the first-run screen was answered (NVS "welcomed"); a factory reset clears it */
 
 static const char *fault_name(esp_reset_reason_t why)
 {
@@ -119,6 +121,7 @@ void device_init(void)
 {
     esp_reset_reason_t why = esp_reset_reason();
     setup_requested = boot_request == SETUP_MAGIC && why == ESP_RST_SW;
+    pair_requested = boot_request == PAIR_MAGIC && why == ESP_RST_SW;
     boot_request = 0; /* a crash in setup mode comes back to the show */
     char stuck[sizeof stuck_task + 1] = "";
     if (stuck_magic == STUCK_MAGIC) {
@@ -135,6 +138,7 @@ void device_init(void)
         return;
     }
     record_fault(why, stuck);
+    nvs_get_u8(nvs, "welcomed", &welcomed);
     uint16_t id;
     size_t len = sizeof net_key;
     uint8_t key[OTC_KEY_BYTES];
@@ -239,6 +243,32 @@ bool device_set_key_profile(const uint8_t profile[OTC_KEY_PROFILE_BYTES])
 bool device_setup_requested(void)
 {
     return setup_requested;
+}
+
+bool device_pair_requested(void)
+{
+    return pair_requested;
+}
+
+void device_restart_into_pairing(void)
+{
+    ESP_LOGW(TAG, "restarting into the show to pair");
+    boot_request = PAIR_MAGIC;
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
+}
+
+bool device_needs_welcome(void)
+{
+    return nvs_ok && !paired && !welcomed && !pair_requested;
+}
+
+void device_set_welcomed(void)
+{
+    welcomed = 1;
+    if (!(nvs_ok && nvs_set_u8(nvs, "welcomed", 1) == ESP_OK && nvs_commit(nvs) == ESP_OK)) {
+        ESP_LOGW(TAG, "first-run answer not stored");
+    }
 }
 
 void device_restart_into_setup(void)

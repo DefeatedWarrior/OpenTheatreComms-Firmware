@@ -349,12 +349,12 @@ static void confirm(const otc_ui_t *ui, otc_fb_t *fb, int page)
         otc_fb_text(fb, 2, 22, "and the network", 1, true);
         otc_fb_text(fb, 2, 31, "pairing, restart.", 1, true);
     }
-    uint32_t held = ui->fn_armed ? ui->now_ms - ui->fn_down_ms : 0u;
+    uint32_t held = ui->ok_armed ? ui->now_ms - ui->ok_down_ms : 0u;
     if (held > OTC_UI_CONFIRM_MS) {
         held = OTC_UI_CONFIRM_MS;
     }
     hbar(fb, 8, 42, W - 16, 6, (int32_t)held, 0, OTC_UI_CONFIRM_MS);
-    text_centered(fb, W / 2, 56, "Hold Fn: go, Back", 1, true);
+    text_centered(fb, W / 2, 56, "Hold Back: go, Menu", 1, true);
 }
 
 static void edit(const otc_ui_t *ui, otc_fb_t *fb)
@@ -377,7 +377,23 @@ static void edit(const otc_ui_t *ui, otc_fb_t *fb)
         hbar(fb, 8, 37, W - 16, 10, ui->set.value[item->setting], ui->set.min[item->setting],
              ui->set.max[item->setting]);
     }
-    text_centered(fb, W / 2, 56, "Turn to set, Fn: done", 1, true);
+    text_centered(fb, W / 2, 56, "Turn to set, Back: ok", 1, true);
+}
+
+static void welcome(const otc_ui_t *ui, otc_fb_t *fb)
+{
+    static const char *const choice[OTC_UI_WELCOME_CHOICES] = {"Pair to base", "Web setup", "Skip for now"};
+    otc_fb_fill(fb, 0, 0, W, 9, true);
+    otc_fb_text(fb, 2, 1, "New pack: set up", 1, false);
+    for (int i = 0; i < OTC_UI_WELCOME_CHOICES; i++) {
+        int y = 13 + i * 11;
+        bool sel = i == ui->welcome_pos;
+        if (sel) {
+            otc_fb_fill(fb, 0, y - 1, W, 10, true);
+        }
+        otc_fb_text(fb, 4, y, choice[i], 1, !sel);
+    }
+    text_centered(fb, W / 2, 56, "Turn, then Back", 1, true);
 }
 
 static void splash(const otc_ui_t *ui, otc_fb_t *fb)
@@ -403,6 +419,12 @@ void otc_ui_draw(const otc_ui_t *ui, otc_fb_t *fb)
         break;
     case OTC_UI_EDIT:
         edit(ui, fb);
+        break;
+    case OTC_UI_GAME:
+        otc_ui_game_draw(ui, fb);
+        break;
+    case OTC_UI_WELCOME:
+        welcome(ui, fb);
         break;
     }
 }

@@ -123,7 +123,7 @@ void otc_ui_draw_pair(const otc_ui_pair_t *p, otc_fb_t *fb)
             otc_fb_text(fb, 2, 26, "Put the base into", 1, true);
             otc_fb_text(fb, 2, 35, "pairing mode.", 1, true);
         }
-        otc_fb_text(fb, 2, 55, "Back: cancel", 1, true);
+        otc_fb_text(fb, 2, 55, "Menu: cancel", 1, true);
         break;
     }
     case OTC_UI_PAIR_CONFIRM: {
@@ -140,7 +140,7 @@ void otc_ui_draw_pair(const otc_ui_pair_t *p, otc_fb_t *fb)
             otc_fb_fill(fb, 2, 55, w, 7, true);
         } else {
             otc_fb_text(fb, 2, 47, "Same on base?", 1, true);
-            otc_fb_text(fb, 2, 56, "Hold Fn: yes Back: no", 1, true);
+            otc_fb_text(fb, 2, 56, "Hold Back:yes Menu:no", 1, true);
         }
         break;
     }
