@@ -12,10 +12,10 @@ How to use the system during a show. Grows as each part is built; today it cover
 | Left dial | Listen level (0 to 15) of key 1 or key 2, whichever was pressed last (key 1 at power-on; a key that does not listen is passed by) |
 | Right dial | The same for keys 3 and 4 (key 3 at power-on) |
 | Menu | Open the menu. In the menu: back a step (closing it from the top list) |
-| Back | In the menu: pick, like Enter. Held on a confirm page: go ahead. At home: forget the last caller |
-| Function (Fn) | A Shift key, used with another control: |
+| Enter | In the menu: pick. Held on a confirm page: go ahead. At home: forget the last caller |
+| Fn | A second-function key, like Shift, used with another control: |
 | Fn held while turning either dial | Earpiece volume (at home or in the menu) |
-| Fn and Menu, held together for a second | Lock or unlock. Locked, the dials, Menu and Back do nothing (a padlock shows); talk keys and Reply still work |
+| Fn and Menu, held together for a second | Lock or unlock. Locked, the dials, Menu and Enter do nothing (a padlock shows); talk keys and Reply still work |
 | Fn held on its own | Talk back to whoever last called you (Reply). It starts after 0.3 s, so a Shift combination never opens your mic |
 | Side button | Press: on. Then tap: flashlight. Hold 1.5 s until it buzzes, then let go: off. The press that switches it on does neither, however long it is held |
 | Menu, held while switching on | Start in setup mode (below): keep holding Menu until it buzzes, about a second |
@@ -23,7 +23,7 @@ How to use the system during a show. Grows as each part is built; today it cover
 A corner triangle on a key's tile shows which key each dial sets. Turning a dial shows the level on the bottom line
 and outlines that key's tile; holding Fn and turning shows the volume across the screen.
 
-The buttons keep the names printed on the case; only what they do changed (2026-12-12).
+The button called Back before 12 December 2026 is now **Enter**; Menu is still Menu, and Fn is the second-function key.
 
 Each key's channel, and whether it talks and listens there, comes from the base (set on the server's page); until a
 pack is given its keys, key 1 is channel 1 and so on, talking and listening. A key that only listens shows its level
@@ -33,7 +33,7 @@ it was given, so they show from the next switch-on.
 
 ### Menu
 
-Turn either dial to move, **Back** to pick and again to finish, **Menu** to go back a step. It closes by itself
+Turn either dial to move, **Enter** to pick and again to finish, **Menu** to go back a step. It closes by itself
 after 20 seconds untouched. Changes take effect at once and are kept through power-off.
 
 | Entry | Sets |
@@ -47,13 +47,13 @@ after 20 seconds untouched. Changes take effect at once and are kept through pow
 | Key 1 mode .. Key 4 mode | Latch (tap on, tap off), Hold (talk while held), Auto (tap latches, hold is momentary) or Off |
 | Info | Name, pack and cell number, signal, battery and hours left, headset in use, firmware version (and a secret: below) |
 | Pair to base | Join a base's network over the air (below) |
-| Setup mode | Restart into setup mode (below). Hold **Back** for 2 s to go ahead, **Menu** to cancel |
-| Factory reset | Erase every setting, the name, the keys the base gave and the network pairing, then restart. Hold **Back** for 2 s. The pack then starts with the first-run screen (below) |
+| Setup mode | Restart into setup mode (below). Hold **Enter** for 2 s to go ahead, **Menu** to cancel |
+| Factory reset | Erase every setting, the name, the keys the base gave and the network pairing, then restart. Hold **Enter** for 2 s. The pack then starts with the first-run screen (below) |
 
 ### First run
 
 A new pack, or one just factory reset, that is not paired starts with **New pack: set up**: turn a dial to choose,
-**Back** to pick.
+**Enter** to pick.
 
 - **Pair to base:** straight into pairing (below).
 - **Web setup:** restarts into setup mode, to set the pack up from a phone.
@@ -64,9 +64,9 @@ while it shows.
 
 ### Cable Run
 
-On the Info page, hold **Fn** and **Back** together for 2 s. Steer a cable round the stage with either dial
+On the Info page, hold **Fn** and **Enter** together for 2 s. Steer a cable round the stage with either dial
 (clockwise turns right, anticlockwise left) and collect the rolls of gaffer tape. Each roll makes the cable longer and
-a little faster; running into the edge or the cable itself tangles it. **Back** starts, **Menu** leaves. The best
+a little faster; running into the edge or the cable itself tangles it. **Enter** starts, **Menu** leaves. The best
 score is kept until the pack is switched off.
 
 It never gets in the way of comms: the talk keys and Reply keep working, **Fn** and a dial still set the volume, audio
@@ -79,10 +79,10 @@ and radio run as normal, and an incoming call closes the game so the call shows.
 A pack belongs to one base's network. To add a new pack, or move one to another base:
 
 1. Put the base into pairing mode (on a test base, the console: `radio pair`).
-2. On the pack: **Menu** > **Pair to base**, **Back**. (Or from setup mode's page: **Pair over the air**, or from
+2. On the pack: **Menu** > **Pair to base**, **Enter**. (Or from setup mode's page: **Pair over the air**, or from
    the first-run screen.) The link light flashes blue and the screen says
    "Searching", then the base's name.
-3. Both the pack and the base show the same **4-digit code**. If they match, hold **Back** on the pack for 2 s
+3. Both the pack and the base show the same **4-digit code**. If they match, hold **Enter** on the pack for 2 s
    (a bar fills). The pack says "Paired" and joins the base. If they differ, press **Menu**: someone else may be
    pairing at the same moment; try again.
 4. **Menu** at any point cancels and the pack goes back to the network it had. It gives up by itself after 2
@@ -96,7 +96,7 @@ typed in setup mode or on the console (below), for a base that has no pairing mo
 For things easier done from a phone: the pack's name, every setting, pairing it to a network, a firmware update, and
 its status. No audio or radio while in it.
 
-1. Menu > **Setup mode**, hold **Back** 2 s; or hold **Menu** while switching the pack on, until it buzzes; or
+1. Menu > **Setup mode**, hold **Enter** 2 s; or hold **Menu** while switching the pack on, until it buzzes; or
    **Web setup** on the first-run screen. The
    pack shows a QR code, a Wi-Fi name (OTC-xxxxxx) and a password. The password is new every time.
 2. Scan the QR code with the phone's camera, or join that Wi-Fi network and type the password. The set-up page

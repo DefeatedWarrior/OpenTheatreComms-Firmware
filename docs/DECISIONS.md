@@ -501,6 +501,9 @@ addresses, and the netlist confirms them.
   handled before it, as on every screen. A side-scrolling runner came first and was swapped the same day for Cable
   Run, a grid game steered by the dials: it moves one square at a time, so the screen's 10 frames a second (the I2C
   limit) looks smooth where scrolling looked jerky.
+- **2026-12-12. The Back button is now called Enter** (Will asked), everywhere: the screens, the console's `press
+  enter`, the pin name (`BP_MAIN_BTN_ENTER`), the bring-up test and the docs. Menu stays Menu; Fn is the
+  second-function (Shift) key.
 
 ## 4. Waiting on Will
 
